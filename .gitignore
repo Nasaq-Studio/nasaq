@@ -1,0 +1,13 @@
+.venv/
+.local/
+.env
+.env.*
+.ruff_cache/
+.coverage
+__pycache__/
+*.py[cod]
+*.sqlite3*
+*.dump
+staticfiles/
+node_modules/
+/Get-Content

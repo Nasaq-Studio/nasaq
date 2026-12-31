@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ brief.reference }}{% endblock %}
+{% block head %}{% if brief.state == 'queued' and not runtime.paused and online %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block content %}
+<a href="{% url 'home' %}">→ مساحة العمل</a>
+<div class="line"><h1>{{ brief.reference }}</h1><span class="tag {{ brief.state }}">{{ brief.get_state_display }}</span></div>
+<p><a href="{% url 'memory' brief.project_id %}">{{ brief.project }}</a> · {{ brief.get_service_display }}</p>
+<div class="columns">
+  <section class="panel">
+    {% if brief.state == 'queued' %}
+      <h2>الطلب في قائمة الانتظار</h2>
+      {% if runtime.paused %}<p>العامل متوقف مؤقتًا. يمكنك استئنافه من مساحة العمل.</p>
+      {% elif not online %}<p>لم تصل نبضة حديثة من العامل. تحقّق من تشغيله.</p>
+      {% else %}<p>ستظهر المسودة هنا تلقائيًا بعد تجهيزها.</p>{% endif %}
+      <a href="{% url 'detail' brief.pk %}">تحديث الحالة</a>
+    {% elif brief.state == 'failed' %}
+      <h2>تعذّر إعداد المسودة</h2><p>راجع سجل العامل قبل إعادة المحاولة.</p>
+      {% include "refresh.html" %}
+    {% else %}
+      <div class="line"><h2>المسودة · نسخة {{ draft.pk }}</h2><small>ذاكرة {{ draft.memory_version }}</small></div>
+      <p class="note">{{ draft.disclosure }}</p>
+      <div class="text">{{ draft.body }}</div>
+      {% if brief.state == 'review' %}
+        {% if stale %}
+          <p class="note">تغيّرت معلومات المشروع أو الهوية. يلزم إعداد نسخة جديدة قبل الاعتماد.</p>
+          {% include "refresh.html" %}
+        {% else %}
+          <details>
+            <summary>تحرير المسودة</summary>
+            <form method="post" action="{% url 'decide' brief.pk %}">
+              {% csrf_token %}<input type="hidden" name="draft_id" value="{{ draft.pk }}">
+              <label for="edit">نص النسخة الجديدة</label>
+              <textarea rows="10" required maxlength="6000" id="edit" name="text">{{ draft.body }}</textarea>
+              <button name="action" value="edit">حفظ نسخة جديدة</button>
+            </form>
+          </details>
+        {% endif %}
+        <form method="post" action="{% url 'decide' brief.pk %}" class="decisions">
+          {% csrf_token %}<input type="hidden" name="draft_id" value="{{ draft.pk }}">
+          {% if not stale %}<button name="action" value="accept">اعتماد النسخة المحفوظة داخليًا</button>{% endif %}
+          <button name="action" value="reject" class="secondary danger">رفض</button>
+        </form>
+      {% endif %}
+      <p>تبقى المسودة داخل التطبيق. لا تُرسل إلى أي جهة.</p>
+    {% endif %}
+    {% for version in older %}<details><summary>نسخة سابقة · {{ version.pk }}</summary><p class="note">{{ version.disclosure }}</p><div class="text">{{ version.body }}</div></details>{% endfor %}
+  </section>
+  <aside>
+    <div class="panel"><h2>نص الطلب</h2><div class="text">{{ brief.body }}</div></div>
+    {% if draft %}<div class="panel"><h2>مصادر المسودة</h2>
+      {% for fact in draft.evidence.all %}<p>{{ fact.body }}<br><small>{{ fact.source }}{% if not fact.active %} · مستبعدة حاليًا{% endif %}</small></p>
+      {% empty %}<p>نص الطلب فقط</p>{% endfor %}
+      <small>الهوية · <bdi>{{ draft.identity_version }}</bdi></small>
+    </div>{% endif %}
+    <div class="panel"><h2>سجل الطلب</h2>
+      {% for e in events %}<p>{{ e.get_kind_display }} · {% if e.actor_id %}المالك{% else %}نَسَق{% endif %}<br><small><bdi>{{ e.created_at|date:"Y-m-d H:i:s" }}</bdi></small></p>{% endfor %}
+    </div>
+  </aside>
+</div>
+{% endblock %}

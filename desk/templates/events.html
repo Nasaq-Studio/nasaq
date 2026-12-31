@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}سجل النشاط{% endblock %}
+{% block content %}
+<h1>سجل النشاط</h1>
+<p>الوقت بتوقيت القاهرة. يعرض هذا السجل الأحداث من الأحدث إلى الأقدم.</p>
+<div class="panel">
+{% for event in rows %}
+  <div class="line row">
+    <div><strong>{{ event.get_kind_display }}</strong>
+      {% if event.project %} · <a href="{% url 'memory' event.project_id %}">{{ event.project }}</a>{% endif %}
+      {% if event.brief %} · <a href="{% url 'detail' event.brief_id %}">{{ event.brief.reference }}</a>{% endif %}
+      {% if event.draft_id %} · نسخة {{ event.draft_id }}{% endif %}
+    </div>
+    <small>{% if event.actor_id %}المالك{% else %}نَسَق{% endif %} · <bdi>{{ event.created_at|date:"Y-m-d H:i:s" }}</bdi></small>
+  </div>
+{% empty %}<p>لا توجد أحداث بعد.</p>{% endfor %}
+{% include "pager.html" %}
+</div>
+{% endblock %}

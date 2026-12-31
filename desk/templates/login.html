@@ -1,0 +1,26 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Nasaq Studio</title>
+  <link rel="icon" href="{% static 'nasaq.svg' %}">
+  <link rel="stylesheet" href="{% static 'studio.css' %}">
+</head>
+<body class="entry">
+  <main class="signin">
+    <div class="portrait" aria-hidden="true"></div>
+    <form method="post">
+      {% csrf_token %}
+      <input hidden type="text" name="username" value="owner" autocomplete="username">
+      <span class="sub">Nasaq · Private AI Studio</span>
+      <h1>Talk to Nasaq</h1>
+      <p>Meet your AI, talk through ideas and review his work.</p>
+      <label for="id_password">Owner password</label>
+      <input id="id_password" type="password" name="password" autofocus required autocomplete="current-password">
+      {% if form.errors %}<p role="alert">Check your password and try again.</p>{% endif %}
+      <button>Open studio →</button>
+    </form>
+  </main>
+</body>
+</html>

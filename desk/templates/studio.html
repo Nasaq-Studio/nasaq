@@ -1,0 +1,107 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nasaq · Conversation</title>
+  <link rel="icon" href="{% static 'nasaq.svg' %}">
+  <link rel="stylesheet" href="{% static 'studio.css' %}">
+  <script defer src="{% static 'room.js' %}"></script>
+</head>
+<body>
+  <header>
+    <a class="logo" href="{% url 'room' %}">
+      <svg viewBox="0 0 40 40" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">{% for turn in "012345" %}<ellipse cx="20" cy="20" rx="9" ry="18" transform="rotate({% widthratio forloop.counter0 1 30 %},20,20)"/>{% endfor %}</svg>
+      Nasaq
+    </a>
+    <span class="divider"></span><span class="sub">AI Studio</span>
+    <label class="select"><span class="sr">Conversation project</span>
+      <select id="project" aria-label="Conversation project">
+      {% for item in projects %}<option value="{{ item.pk }}" {% if item.pk == project.pk %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <a class="work" href="{% url 'home' %}">Workspace ↗</a>
+    <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+      <button class="signout" aria-label="Sign out" title="Sign out"><svg viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg></button>
+    </form>
+  </header>
+  <main>
+    <section id="stage" aria-label="Nasaq · 3D AI character"
+      data-model="{% static 'avatar/nasaq.fbx' %}" data-face="{% static 'avatar/head_color.tga' %}"
+      data-hair="{% static 'avatar/opacity_color.tga' %}" data-normal="{% static 'avatar/head_normal.tga' %}"
+      data-body="{% static 'avatar/body_color.tga' %}">
+      <div class="light"></div>
+      <canvas aria-hidden="true"></canvas>
+      <div class="stagebar">
+        <span class="badge"><i></i><span id="state" role="status">Starting</span></span>
+        <select id="provider" aria-label="AI model" autocomplete="off">
+          {% if dl_enabled %}<option value="dl">DeepSeek · Cloud</option>{% endif %}
+          <option value="qwen">Qwen · Local</option>
+        </select>
+        <button id="expand" title="Toggle focus view" aria-label="Toggle focus view" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5m0 6v5h-5M8 20H3v-5"/></svg></button>
+      </div>
+      <div class="overlay">
+        <div class="identity"><span class="orb"></span><strong>Nasaq</strong> <span>AI digital human</span></div>
+        <p id="caption" dir="auto">I’m here. What would you like to work on?</p>
+        <div class="controls">
+          <button id="sound" title="Mute spoken responses" aria-label="Mute spoken responses" aria-pressed="true">
+            <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M15.8 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><path class="off" d="m16 9 6 6m0-6-6 6"/></svg>
+          </button>
+          <button id="talk">
+            <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
+            <span>Talk to Nasaq</span>
+          </button>
+          <button id="stop" disabled title="Stop speaking or discard recording" aria-label="Stop speaking or discard recording"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
+        </div>
+        <div class="voice-options">
+          <span id="voiceInfo">Mic off</span>
+          <button id="previewVoice" type="button">Test voice</button>
+          <label title="After a voice reply, turn the microphone back on until you press Stop or leave this tab">
+            <input type="checkbox" id="follow"> Hands-free
+          </label>
+        </div>
+      </div>
+    </section>
+    <aside id="conversation" data-status="{% url 'studio-status' project.pk %}" data-reply="{% url 'studio-reply' project.pk %}" data-hear="{% url 'studio-hear' %}" data-speak="{% url 'studio-speak' %}">
+      <div class="tabs">
+        <button id="chatTab" aria-pressed="true">Conversation</button>
+        <button id="activityTab" aria-pressed="false">Activity</button>
+        <select id="language" title="Conversation language" aria-label="Conversation language"><option value="en">EN</option><option value="ar">عربي</option></select>
+      </div>
+      <div class="routing">
+        <span id="routeInfo"></span>
+        <label id="noteOption" hidden><input type="checkbox" autocomplete="off" id="shareNotes"> Share project notes</label>
+      </div>
+      <div id="thread" role="log" aria-label="Conversation"></div>
+      <div id="activity" hidden>
+        <h2>Current work</h2><p id="activityStatus"></p>
+        <div class="counts">
+          <div>Queued<strong id="queued">—</strong></div>
+          <div>To review<strong id="review">—</strong></div>
+          <div>Notes<strong id="memory">—</strong></div>
+        </div>
+        <h3>Latest request</h3><a id="latest">No requests yet</a>
+        <a href="{% url 'memory' project.pk %}">Manage this project's memory ↗</a>
+        <a href="{% url 'events' %}">Open full activity log ↗</a>
+        <p>DeepSeek sends your message or transcript and up to four recent cloud exchanges to dl.new. Sharing notes adds excerpts from up to five active notes. Audio, workspace actions and Qwen chats stay local.</p>
+        <p>If the cloud service is unreachable or its quota runs out, Qwen can answer locally. Check the source beside each reply. Review drafts before using them.</p>
+      </div>
+      <div id="composer">
+        <div id="actions">
+          <button data-mode="status">What are you doing?</button>
+          <button data-mode="draft">Draft…</button>
+          <button data-mode="remember">Remember…</button>
+        </div>
+        <form id="messageForm">
+          {% csrf_token %}
+          <textarea id="message" dir="auto" rows="2" placeholder="Say something to Nasaq…" maxlength="1200" aria-label="Message Nasaq" required></textarea>
+          <button id="send" type="submit" aria-label="Send message" title="Send message"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+        </form>
+        <small id="hint">Enter to send · Shift + Enter for a new line</small>
+        <p id="alert" role="alert"></p>
+      </div>
+    </aside>
+  </main>
+  {{ history|json_script:"history" }}
+</body>
+</html>

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="line">
+  <div><h1>مساحة العمل</h1><p>تابع الطلبات وراجع كل مسودة قبل اعتمادها.</p></div>
+  <a class="button" href="{% url 'new' %}">＋ طلب جديد</a>
+</div>
+<div class="stats">
+  <a href="?state=queued"><span>قيد الانتظار</span><b>{{ counts.queued|default:0 }}</b></a>
+  <a href="?state=review"><span>بانتظار المراجعة</span><b>{{ counts.review|default:0 }}</b></a>
+  <a href="?state=accepted"><span>معتمدة داخليًا</span><b>{{ counts.accepted|default:0 }}</b></a>
+  <a href="?state=failed"><span>تحتاج تدخّلًا</span><b>{{ counts.failed|default:0 }}</b></a>
+</div>
+<div class="columns">
+  <section class="panel">
+    <div class="line"><h2>طلبات العمل</h2>
+      <form method="get" class="filter"><select aria-label="حالة الطلب" name="state">
+      <option value="">كل الحالات</option>
+      {% for code,label in states %}<option value="{{ code }}" {% if state == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select><button class="link">عرض</button></form>
+    </div>
+    {% for row in rows %}
+      <a class="line row" href="{% url 'detail' row.pk %}">
+        <div><strong>{{ row.reference }}</strong><p>{{ row.project }} · {{ row.get_service_display }}</p></div>
+        <span class="tag {{ row.state }}">{{ row.get_state_display }}</span>
+      </a>
+    {% empty %}
+      <div class="empty">
+        {% if state %}<h3>لا طلبات بهذه الحالة</h3><a href="{% url 'home' %}">عرض الكل</a>
+        {% elif has_projects %}<h3>أنشئ أول مسودة</h3><p>أضف نص طلب ومرجعه، ثم راجع النتيجة هنا.</p><a class="button" href="{% url 'new' %}">إضافة طلب</a>
+        {% else %}<h3>ابدأ بمشروعك الأول</h3><p>أنشئ مشروعًا وأضف معلوماته الموثّقة، ثم أدخل أول طلب.</p><a class="button" href="{% url 'projects' %}">إنشاء مشروع</a>{% endif %}
+      </div>
+    {% endfor %}
+    {% include "pager.html" %}
+  </section>
+  <aside>
+    <div class="profile panel">
+      <span class="tag">هوية رقمية</span>
+      <h2>{{ identity.NAME }}</h2>
+      <p>{{ identity.SPECIALTY }}</p>
+      <small>{{ identity.DISCLOSURE }}</small>
+    </div>
+    <div class="panel">
+      <div class="line"><h2>عامل المسودات</h2>
+      {% if runtime.paused %}<span class="tag">متوقف مؤقتًا</span>{% elif online %}<span class="tag accepted">متصل</span>{% else %}<span class="tag failed">لا توجد نبضة</span>{% endif %}</div>
+      <p>آخر نبضة {{ runtime.heartbeat|date:"H:i:s"|default:"—" }}</p>
+      <form method="post" action="{% url 'control' %}">{% csrf_token %}
+        {% if runtime.paused %}<button name="mode" value="resume">استئناف العمل</button>
+        {% else %}<button class="secondary" name="mode" value="pause">إيقاف مؤقت</button>{% endif %}
+      </form>
+    </div>
+  </aside>
+</div>
+{% endblock %}

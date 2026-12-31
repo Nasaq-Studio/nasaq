@@ -1,0 +1,144 @@
+name: nasaq
+x-app: &app
+  image: nasaq-app:local
+  build: .
+  restart: unless-stopped
+  secrets: [app_password, django_key]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks: [private]
+  depends_on:
+    init: {condition: service_completed_successfully}
+  logging:
+    driver: local
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  brain:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:78a923e719db95803ffc5d1ab7f2c34e75eaebf12aad0d22e4eeb2ecc6d1c97c
+    command:
+      - --model
+      - /models/qwen.gguf
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "4096"
+      - --threads
+      - "4"
+      - --parallel
+      - "1"
+      - --jinja
+      - --reasoning
+      - "off"
+      - --no-ui
+    volumes:
+      - type: bind
+        source: ./.local/qwen.gguf
+        target: /models/qwen.gguf
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [private]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging:
+      driver: local
+      options: {max-size: "5m", max-file: "2"}
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_root
+    secrets: [db_root, app_password]
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./ops/database.sh:/docker-entrypoint-initdb.d/10-app.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 4s
+      timeout: 3s
+      retries: 25
+    restart: unless-stopped
+    networks: [private]
+  init:
+    <<: *app
+    command: ["sh", "-ec", "python manage.py migrate --noinput && python manage.py bootstrap"]
+    restart: "no"
+    secrets: [app_password, django_key, owner_password]
+    depends_on:
+      db: {condition: service_healthy}
+  web:
+    <<: *app
+    secrets: [app_password, django_key, dl_key]
+    depends_on:
+      init: {condition: service_completed_successfully}
+      brain: {condition: service_started}
+    volumes:
+      - type: bind
+        source: ./.local/arabic.onnx
+        target: /models/arabic.onnx
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./.local/arabic.onnx.json
+        target: /models/arabic.onnx.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./.local/voice.bin
+        target: /models/voice.bin
+        read_only: true
+        bind: {create_host_path: false}
+    ports: ["127.0.0.1:18080:8000"]
+    networks: [private, front]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/', timeout=3)"]
+      interval: 20s
+      start_interval: 2s
+      start_period: 12s
+      timeout: 5s
+      retries: 4
+  worker:
+    <<: *app
+    command: ["python", "manage.py", "work"]
+  test-db:
+    image: postgres:17-alpine
+    profiles: [test]
+    networks: [tests]
+    tmpfs: [/var/lib/postgresql/data]
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/test_password
+    secrets: [test_password]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  tests:
+    <<: *app
+    profiles: [test]
+    restart: "no"
+    command: ["python", "manage.py", "test", "desk", "-v", "2"]
+    environment:
+      TEST_DB: "1"
+    secrets: [test_password, django_key]
+    depends_on:
+      test-db: {condition: service_healthy}
+    networks: [tests]
+
+volumes:
+  database:
+networks:
+  private: {internal: true}
+  front: {}
+  tests: {internal: true}
+secrets:
+  dl_key: {file: ./.local/dl_key}
+  db_root: {file: ./.local/db_root}
+  django_key: {file: ./.local/django_key}
+  app_password: {file: ./.local/app_password}
+  owner_password: {file: ./.local/owner_password}
+  test_password: {file: ./.local/test_password}

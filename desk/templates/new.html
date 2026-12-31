@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}طلب جديد{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a href="{% url 'home' %}">→ مساحة العمل</a>
+  <h1>طلب جديد</h1>
+  <p>أدخل وصفًا مصطنعًا أو مأذونًا. ستُحفظ المسودة للمراجعة فقط.</p>
+  <section class="panel">{% include "form.html" with submit="إعداد المسودة" %}</section>
+</div>
+{% endblock %}

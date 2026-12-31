@@ -1,0 +1,172 @@
+from datetime import timedelta
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_not_required
+from django.core.paginator import Paginator
+from django.db.models import Count, Q
+from django.http import HttpResponse, HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+
+from . import identity, services
+from .forms import BriefForm, FactForm, ProjectForm, ReviewForm
+from .models import Brief, Event, Project, Runtime
+
+
+@login_not_required
+@require_GET
+def health(request):
+    ready = Runtime.objects.filter(pk=1).exists()
+    return HttpResponse(status=204 if ready else 503)
+
+
+def page(request, template, **context):
+    runtime = Runtime.objects.get(pk=1)
+    context["online"] = (
+        runtime.heartbeat
+        and runtime.heartbeat >= timezone.now() - timedelta(seconds=45)
+    )
+    context.update(runtime=runtime, identity=identity)
+    return render(request, template, context)
+
+
+@never_cache
+@require_GET
+def home(request):
+    state = request.GET.get("state", "")
+    rows = Brief.objects.select_related("project")
+    counts = dict(
+        Brief.objects.order_by().values_list("state").annotate(number=Count("pk"))
+    )
+    if state in Brief.State.values:
+        rows = rows.filter(state=state)
+    return page(
+        request,
+        "home.html",
+        counts=counts,
+        state=state,
+        states=Brief.State.choices,
+        rows=Paginator(rows, 12).get_page(request.GET.get("page")),
+        has_projects=Project.objects.exists(),
+    )
+
+
+@require_http_methods(["GET", "POST"])
+def projects(request):
+    form = ProjectForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        project, created = services.create_project(
+            form.cleaned_data["name"], request.user
+        )
+        if not created:
+            messages.info(request, "المشروع موجود بالفعل.")
+        return redirect("memory", pk=project.pk)
+    rows = Project.objects.annotate(
+        active_count=Count("facts", filter=Q(facts__active=True))
+    ).order_by("-pk")
+    return page(request, "projects.html", rows=rows, form=form)
+
+
+@require_http_methods(["GET", "POST"])
+def memory(request, pk):
+    project = get_object_or_404(Project, pk=pk)
+    form = FactForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            services.update_memory(pk, request.user, **form.cleaned_data)
+        except services.Conflict as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "حُفظت المعلومة في ذاكرة المشروع.")
+            return redirect("memory", pk=pk)
+    return page(
+        request,
+        "memory.html",
+        project=project,
+        form=form,
+        facts=project.facts.filter(active=True),
+    )
+
+
+@require_POST
+def retire(request, pk, fact_id):
+    get_object_or_404(Project, pk=pk)
+    try:
+        services.update_memory(pk, request.user, fact_id=fact_id)
+    except services.Conflict as exc:
+        messages.error(request, str(exc))
+    return redirect("memory", pk=pk)
+
+
+@require_http_methods(["GET", "POST"])
+def new(request):
+    if not Project.objects.exists():
+        messages.info(request, "أنشئ مشروعًا أولًا ليحصل الطلب على ذاكرة مستقلة.")
+        return redirect("projects")
+    form = BriefForm(
+        request.POST or None, initial={"project": request.GET.get("project")}
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            brief, created = services.submit(**form.cleaned_data, actor=request.user)
+        except services.Conflict as exc:
+            form.add_error("reference", str(exc))
+        else:
+            if not created:
+                messages.info(request, "هذا الطلب مسجّل بالفعل. فتحنا النسخة المحفوظة.")
+            return redirect("detail", pk=brief.pk)
+    return page(request, "new.html", form=form)
+
+
+@never_cache
+@require_GET
+def detail(request, pk):
+    brief = get_object_or_404(Brief.objects.select_related("project"), pk=pk)
+    drafts = list(brief.drafts.prefetch_related("evidence"))
+    latest = drafts[0] if drafts else None
+    return page(
+        request,
+        "detail.html",
+        brief=brief,
+        draft=latest,
+        older=drafts[1:],
+        stale=latest and services.is_stale(latest, brief.project),
+        events=brief.events.select_related("actor"),
+    )
+
+
+@require_POST
+def decide(request, pk):
+    get_object_or_404(Brief, pk=pk)
+    form = ReviewForm(request.POST)
+    if not form.is_valid():
+        return HttpResponseBadRequest("بيانات المراجعة غير صالحة.")
+    try:
+        services.review(pk, actor=request.user, **form.cleaned_data)
+    except services.Conflict as exc:
+        return render(
+            request, "conflict.html", {"message": str(exc), "pk": pk}, status=409
+        )
+    messages.success(request, "سُجّل القرار محليًا. لم تُرسل أي رسالة.")
+    return redirect("detail", pk=pk)
+
+
+@require_POST
+def control(request):
+    mode = request.POST.get("mode")
+    if mode not in ("pause", "resume"):
+        return HttpResponseBadRequest()
+    services.set_paused(mode == "pause", request.user)
+    return redirect("home")
+
+
+@require_GET
+def events(request):
+    rows = Event.objects.select_related("actor", "project", "brief")
+    return page(
+        request,
+        "events.html",
+        rows=Paginator(rows, 30).get_page(request.GET.get("page")),
+    )

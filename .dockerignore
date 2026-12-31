@@ -1,0 +1,9 @@
+*
+!requirements.txt
+!manage.py
+!nasaq/
+!nasaq/**
+!desk/
+!desk/**
+**/__pycache__/
+**/*.pyc

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}المشاريع والذاكرة{% endblock %}
+{% block content %}
+<h1>المشاريع والذاكرة</h1>
+<p>لكل مشروع سجل مستقل. يستخدم العامل فقط المعلومات المسجّلة في المشروع المختار.</p>
+<div class="columns">
+  <section class="panel">
+    <h2>المشاريع</h2>
+    {% for item in rows %}
+      <a class="row line" href="{% url 'memory' item.pk %}"><strong>{{ item }}</strong><span>معلومات نشطة · {{ item.active_count }} ←</span></a>
+    {% empty %}<p>لا توجد مشاريع بعد.</p>{% endfor %}
+  </section>
+  <section class="panel"><h2>مشروع جديد</h2>{% include "form.html" with submit="إنشاء مشروع" %}</section>
+</div>
+{% endblock %}

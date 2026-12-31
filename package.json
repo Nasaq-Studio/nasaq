@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "esbuild client/room.js --bundle --minify --target=es2021 --outfile=desk/static/room.js --legal-comments=inline"
+  },
+  "dependencies": {
+    "esbuild": "0.25.12",
+    "three": "0.180.0"
+  }
+}
