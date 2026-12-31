@@ -10,6 +10,7 @@ urlpatterns = [
     path("", studio.room, name="room"),
     path("studio/<int:pk>/status/", studio.status, name="studio-status"),
     path("studio/<int:pk>/reply/", studio.send, name="studio-reply"),
+    path("studio/<int:pk>/team/", studio.control, name="studio-team"),
     path("studio/hear/", studio.hear, name="studio-hear"),
     path("studio/speak/", studio.speak, name="studio-speak"),
     path("workspace/", views.home, name="home"),

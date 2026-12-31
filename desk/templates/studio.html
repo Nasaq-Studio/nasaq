@@ -62,7 +62,7 @@
         </div>
       </div>
     </section>
-    <aside id="conversation" data-status="{% url 'studio-status' project.pk %}" data-reply="{% url 'studio-reply' project.pk %}" data-hear="{% url 'studio-hear' %}" data-speak="{% url 'studio-speak' %}">
+    <aside id="conversation" data-status="{% url 'studio-status' project.pk %}" data-reply="{% url 'studio-reply' project.pk %}" data-team="{% url 'studio-team' project.pk %}" data-hear="{% url 'studio-hear' %}" data-speak="{% url 'studio-speak' %}">
       <div class="tabs">
         <button id="chatTab" aria-pressed="true">Conversation</button>
         <button id="activityTab" aria-pressed="false">Activity</button>
@@ -73,6 +73,11 @@
         <a id="setup" href="{% url 'portal' %}" hidden>Choose a model ↗</a>
         <span id="notesUnseen" class="unseen" role="status" dir="auto" hidden></span>
       </div>
+      <section id="team" aria-label="Team progress" hidden>
+        <div class="teamhead"><strong id="teamTitle" role="status" dir="auto"></strong><a id="teamLink"></a><button id="teamAction"></button><button id="teamHide" title="Hide" aria-label="Hide" hidden>×</button></div>
+        <ol id="teamSteps"></ol>
+        <p id="teamProblem" dir="auto" hidden></p>
+      </section>
       <div id="thread" role="log" aria-label="Conversation"></div>
       <div id="activity" hidden>
         <h2>Current work</h2><p id="activityStatus"></p>

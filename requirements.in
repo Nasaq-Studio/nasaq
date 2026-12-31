@@ -7,3 +7,4 @@ anthropic>=2.25,<3
 requests>=2.34,<3
 pywhispercpp>=1.4,<2
 piper-tts==1.9.3
+markdown-it-py>=4,<5

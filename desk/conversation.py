@@ -5,7 +5,7 @@ import re
 from django.db import transaction
 
 from . import commands, delegation, inference, services
-from .models import Brief, Project, Runtime, Turn
+from .models import Brief, Project, Run, Runtime, Step, Turn
 
 
 def activity(project):
@@ -24,7 +24,29 @@ def activity(project):
         }
         if latest
         else None,
+        "run": delegation.progress(project),
     }
+
+
+def team_text(run, arabic):
+    """Say what the team is doing now, or nothing."""
+    if not run or run["state"] != Run.State.ACTIVE:
+        return ""
+    done = sum(step["state"] == Step.State.DONE for step in run["steps"])
+    current = next(
+        (step for step in run["steps"] if step["state"] != Step.State.DONE), None
+    )
+    names = {
+        "plan": ("خطة الطلب", "the plan"),
+        "combine": ("تجميع النتائج", "combining the results"),
+    }
+    if current is None:  # The last step was saved while this was being read.
+        return ""
+    total = len(run["steps"])
+    name = current["agent"] or names[current["kind"]][not arabic]
+    if arabic:
+        return f" الفريق يعمل على طلبك: اكتمل {done} من {total} خطوات، والآن {name}."
+    return f" The team finished {done} of {total} steps. Now: {name}."
 
 
 def status_text(project, arabic):
@@ -39,6 +61,7 @@ def status_text(project, arabic):
                 else "لا توجد نبضة حديثة للعامل."
             )
         )
+        state += team_text(info["run"], True)
         return f"{state} الطلبات المنتظرة {info['queued']}، والمسودات التي تحتاج مراجعتك {info['review']}."
     state = (
         "Drafting is paused."
@@ -49,6 +72,7 @@ def status_text(project, arabic):
             else "I can't confirm that the worker is online."
         )
     )
+    state += team_text(info["run"], False)
     if not info["queued"] and not info["review"]:
         return (
             state

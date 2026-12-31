@@ -444,6 +444,32 @@ def _store(step, outcome, code):
     _finish(run, brief, project, outcome.text)
 
 
+def progress(project):
+    """The project's latest run, for the studio. Codes and names only, no text."""
+    run = project.runs.select_related("brief").first()
+    if not run:
+        return None
+    steps = list(run.steps.select_related("agent"))
+    return {
+        "id": run.pk,
+        "brief": run.brief_id,
+        # A failed run that was drafted again in another way needs no attention.
+        "state": run.state
+        if run.state == Run.State.ACTIVE or run.brief.state == Brief.State.FAILED
+        else Run.State.DONE,
+        "error": next((step.error for step in steps if step.error), ""),
+        "steps": [
+            {
+                "kind": step.kind,
+                "agent": step.agent.name if step.agent else "",
+                "state": step.state,
+                "source": step.source,
+            }
+            for step in steps
+        ],
+    }
+
+
 def advance():
     """Perform at most one step. Return whether there was work to do."""
     worked, step = _claim()

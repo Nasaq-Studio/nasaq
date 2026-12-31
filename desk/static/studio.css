@@ -654,6 +654,9 @@ aside {
   aside {
     height: max(420px, calc(48dvh - 64px));
   }
+  aside:has(#team:not([hidden])) {
+    height: max(550px, calc(48dvh - 64px));
+  }
   .tabs {
     height: 49px;
   }
@@ -758,4 +761,79 @@ aside {
       cover;
     background-position: top;
   }
+}
+#team {
+  flex: none;
+  margin: 12px 18px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #1d2133;
+  font-size: 14px;
+}
+#team[hidden] {
+  display: none;
+}
+.teamhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.teamhead strong {
+  flex: 1;
+}
+#teamSteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 9px 0 0;
+  padding: 0;
+  max-height: 96px;
+  overflow-y: auto;
+}
+#team li {
+  padding: 1px 10px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  font-size: 13px;
+}
+#team li small {
+  margin-inline-start: 5px;
+}
+#team li small:empty {
+  display: none;
+}
+#team li.pending,
+#teamProblem {
+  color: var(--muted);
+}
+#team li.running {
+  border-color: var(--purple);
+}
+#team li.done small {
+  color: #7fe0b5;
+}
+#team li.failed,
+#team li.lost {
+  border-color: #ffb1a8;
+}
+#teamProblem {
+  margin: 8px 0 0;
+}
+#team a {
+  color: var(--purple);
+}
+#team button {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 4px 12px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#team #teamHide {
+  border: 0;
+  padding: 0 6px;
 }

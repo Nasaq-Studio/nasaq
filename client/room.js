@@ -295,6 +295,13 @@ const errors = {
   run_cap: 'Planning this could exceed the cost limit for one request. Raise it in Team.',
   bad_plan: 'The orchestrator did not write a valid plan. Try again or choose a stronger model.',
   team_busy: 'Your team is already working on a request in this project.',
+  blocked: 'A model is disabled or may no longer see this request. Check Team.',
+  too_long: 'A result was too long. Ask for a shorter one or split the request.',
+  lost: 'The worker stopped during a step. The provider may have billed it.',
+  deadline: 'The request took longer than 10 minutes.',
+  off: 'The orchestrator was turned off during the work.',
+  internal: 'Something went wrong in the app. Check the worker log.',
+  run_changed: 'This request has changed. Check its latest state.',
   bridge: 'The subscription service is not running on this computer. Run start.ps1 -Subscriptions.',
   not_installed: 'The subscription program was not found on this computer.',
   tool_use: 'The model tried to use a tool, so its answer was rejected. Try again.',
@@ -308,7 +315,7 @@ async function post(url, body) {
     throw Error('Please sign in again.');
   }
   const result = await response.json();
-  if (!response.ok) throw Error(errors[result.error] || 'The request failed. Please try again.');
+  if (!response.ok) throw Error(result.detail || errors[result.error] || 'The request failed. Please try again.');
   return result;
 }
 async function send(message, voiceSession) {
@@ -528,6 +535,92 @@ function announce(text) {
   addBubble(text, 'ai', lang());
   read(text, lang());
 }
+const hiddenKey = 'nasaq.hidden:' + api.team;
+let shownRun;
+let runError = { text: '' };
+function showTeam(run) {
+  const failed = run && (run.state === 'failed' || run.state === 'cancelled');
+  if (run?.state === 'active') localStorage.removeItem(hiddenKey);
+  const visible = Boolean(
+    run &&
+      (run.state === 'active' || (failed && localStorage.getItem(hiddenKey) !== String(run.id))),
+  );
+  if (runError.state !== run?.state || runError.id !== run?.id) runError = { text: '' };
+  // Rebuilding identical content would move focus and repeat announcements.
+  const key = JSON.stringify([visible && run, lang(), runError.text]);
+  if (key === shownRun) return;
+  shownRun = key;
+  const thread = $('thread');
+  const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
+  $('team').hidden = !visible;
+  // The card takes room from the thread. Keep the newest message in view.
+  if (atEnd) requestAnimationFrame(() => (thread.scrollTop = thread.scrollHeight));
+  if (!visible) return;
+  const done = run.steps.filter((step) => step.state === 'done').length;
+  $('teamTitle').textContent =
+    run.state === 'cancelled'
+      ? wording('Team request cancelled', 'أُلغي عمل الفريق')
+      : failed
+        ? wording('The team stopped', 'توقف عمل الفريق')
+        : wording(
+            `Team at work · ${done} of ${run.steps.length}`,
+            `الفريق يعمل · ${done} من ${run.steps.length}`,
+          );
+  const kinds = {
+    plan: wording('Planning', 'التخطيط'),
+    combine: wording('Combining results', 'تجميع النتائج'),
+  };
+  const states = {
+    pending: wording('Waiting', 'في الانتظار'),
+    running: wording('Working…', 'يعمل الآن…'),
+    done: wording('Done', 'اكتمل'),
+    failed: wording('Failed', 'فشل'),
+    lost: wording('Reply lost', 'ضاع الرد'),
+  };
+  $('team').dir = lang() === 'ar' ? 'rtl' : 'ltr';
+  $('teamSteps').replaceChildren(
+    ...run.steps.map((step) => {
+      const row = document.createElement('li');
+      row.className = step.state;
+      const name = document.createElement('bdi');
+      name.textContent = step.agent || kinds[step.kind];
+      const status = document.createElement('small');
+      status.textContent = { done: '✓', pending: '' }[step.state] ?? states[step.state];
+      status.setAttribute('role', 'img');
+      status.setAttribute('aria-label', states[step.state]);
+      if (step.source) row.title = step.source;
+      row.append(name, status);
+      return row;
+    }),
+  );
+  const problem = runError.text || (failed && run.error ? errors[run.error] || '' : '');
+  $('teamProblem').textContent = problem;
+  $('teamProblem').hidden = !problem;
+  $('teamLink').href = '/requests/' + Number(run.brief) + '/';
+  $('teamLink').textContent = wording('Details ↗', 'التفاصيل ↗');
+  $('teamHide').hidden = !failed;
+  $('teamHide').onclick = () => {
+    localStorage.setItem(hiddenKey, run.id);
+    showTeam(run);
+  };
+  $('teamAction').textContent = failed
+    ? wording('Continue', 'أكمل')
+    : wording('Cancel', 'إلغاء');
+  $('teamAction').onclick = async () => {
+    $('teamAction').disabled = true;
+    runError = { text: '' };
+    try {
+      await post(
+        api.team,
+        new URLSearchParams({ run: run.id, action: failed ? 'continue' : 'cancel' }),
+      );
+    } catch (e) {
+      runError = { text: e.message, id: run.id, state: run.state };
+    }
+    $('teamAction').disabled = false;
+    await refresh();
+  };
+}
 async function refresh() {
   if (document.hidden) return;
   try {
@@ -570,6 +663,7 @@ async function refresh() {
       announce(wording('A draft is now waiting for your review.', 'المسودة جاهزة لمراجعتك.'));
     }
     lastSnapshot = info;
+    showTeam(info.run);
   } catch {
     state.ready = false;
     $('activityStatus').textContent = 'Workspace unavailable';
@@ -598,7 +692,16 @@ if (!history.length) {
 }
 window.speechSynthesis?.addEventListener('voiceschanged', display);
 refresh();
-setInterval(refresh, 8000);
+// Follow a working team more closely.
+(function poll() {
+  setTimeout(
+    async () => {
+      await refresh();
+      poll();
+    },
+    lastSnapshot?.run?.state === 'active' ? 3000 : 8000,
+  );
+})();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stop();
   else refresh();

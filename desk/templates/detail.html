@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% load usd %}
+{% load markup static usd %}
 {% block title %}{{ brief.reference }}{% endblock %}
-{% block head %}{% if brief.state == 'queued' and not runtime.paused and online %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block head %}{% if brief.state == 'queued' %}<noscript><meta http-equiv="refresh" content="8"></noscript><script src="{% static 'live.js' %}" defer></script>{% endif %}{% endblock %}
 {% block content %}
+<div id="request" data-version="{{ version }}"{% if brief.state == 'queued' %} data-live{% endif %}>
 <a href="{% url 'home' %}">→ مساحة العمل</a>
 <div class="line"><h1>{{ brief.reference }}</h1><span class="tag {{ brief.state }}">{{ brief.get_state_display }}</span></div>
 <p><a href="{% url 'memory' brief.project_id %}">{{ brief.project }}</a> · {{ brief.get_service_display }}</p>
@@ -33,7 +34,7 @@
     {% else %}
       <div class="line"><h2>المسودة · نسخة {{ draft.pk }}</h2><small>ذاكرة {{ draft.memory_version }}</small></div>
       <p class="note">{{ draft.disclosure }}</p>
-      <div class="text">{{ draft.body }}</div>
+      <div class="prose">{{ draft.body|markdown }}</div>
       {% if brief.state == 'review' %}
         {% if stale %}
           <p class="note">تغيّرت معلومات المشروع أو الهوية. يلزم إعداد نسخة جديدة قبل الاعتماد.</p>
@@ -57,7 +58,7 @@
       {% endif %}
       <p>تبقى المسودة داخل التطبيق. لا تُرسل إلى أي جهة.</p>
     {% endif %}
-    {% for version in older %}<details><summary>نسخة سابقة · {{ version.pk }}</summary><p class="note">{{ version.disclosure }}</p><div class="text">{{ version.body }}</div></details>{% endfor %}
+    {% for version in older %}<details id="draft-{{ version.pk }}"><summary>نسخة سابقة · {{ version.pk }}</summary><p class="note">{{ version.disclosure }}</p><div class="prose">{{ version.body|markdown }}</div></details>{% endfor %}
   </section>
   <aside>
     {% if run %}<div class="panel"><h2>عمل الفريق</h2>
@@ -67,8 +68,8 @@
         <span class="tag {% if step.state == 'done' %}accepted{% elif step.state == 'running' %}review{% elif step.state == 'failed' or step.state == 'lost' %}failed{% endif %}">{{ step.get_state_display }}</span></div>
         {% if step.source %}<small><bdi>{{ step.source }}</bdi>{% if step.fallback %} · الموديل البديل{% endif %}</small>{% endif %}
         {% if step.error %}<small class="danger">{{ step.problem|default:step.error }}</small>{% endif %}
-        {% if step.task %}<details><summary>المهمة</summary><div class="text" dir="auto">{{ step.task }}</div></details>{% endif %}
-        {% if step.result and step.agent %}<details><summary>النتيجة</summary><div class="text" dir="auto">{{ step.result }}</div></details>{% endif %}
+        {% if step.task %}<details id="task-{{ step.pk }}"><summary>المهمة</summary><div class="prose">{{ step.task|markdown }}</div></details>{% endif %}
+        {% if step.result and step.agent %}<details id="result-{{ step.pk }}"><summary>النتيجة</summary><div class="prose">{{ step.result|markdown }}</div></details>{% endif %}
       </div>{% endfor %}
     </div>{% endif %}
     <div class="panel"><h2>نص الطلب</h2><div class="text">{{ brief.body }}</div></div>
@@ -81,5 +82,6 @@
       {% for e in events %}<p>{{ e.get_kind_display }} · {% if e.actor_id %}المالك{% else %}نَسَق{% endif %}<br><small><bdi>{{ e.created_at|date:"Y-m-d H:i:s" }}</bdi></small></p>{% endfor %}
     </div>
   </aside>
+</div>
 </div>
 {% endblock %}

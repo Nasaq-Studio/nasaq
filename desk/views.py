@@ -140,6 +140,15 @@ def detail(request, pk):
         run=run,
         steps=steps,
         working=working,
+        # The live page replaces itself only when something here changes.
+        version="-".join(
+            [
+                brief.state,
+                str(bool(services.worker_online())),
+                str(Runtime.objects.get(pk=1).paused),
+                *(f"{step.pk}{step.state}" for step in steps),
+            ]
+        ),
         run_cost=usage.run_cost(run) if run else 0,
     )
 
