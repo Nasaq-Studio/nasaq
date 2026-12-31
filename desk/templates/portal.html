@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}البروفايدرز{% endblock %}
+{% block content %}
+<div class="line">
+  <h1>البروفايدرز</h1>
+  <a class="button" href="{% url 'provider-new' %}">＋ إضافة بروفايدر</a>
+</div>
+<p><span class="tag">{% if production %}بيئة الإنتاج{% else %}بيئة التطوير{% endif %}</span></p>
+<p class="note">يمكنك إضافة البروفايدرز واختبارها الآن. الاستوديو ما زال يعمل بـ Qwen وDeepSeek حتى يُربط بهذه الإعدادات.</p>
+<section class="panel">
+  {% for row in rows %}
+  <a class="row line" href="{% url 'provider' row.pk %}">
+    <span><strong><bdi>{{ row }}</bdi></strong><small>{{ row.get_kind_display }} · موديلات مفعّلة: {{ row.active_models }}</small></span>
+    <span>
+      {% if row.problem %}<span class="tag failed">فشل آخر اختبار</span>{% elif row.test_ok %}<span class="tag accepted">نجح آخر اختبار</span>{% else %}<span class="tag review">لم يُختبر</span>{% endif %}
+      <span class="tag {% if row.enabled %}accepted{% endif %}">{% if row.enabled %}مفعّل{% else %}معطّل{% endif %}</span>
+    </span>
+  </a>
+  {% empty %}
+  <div class="empty"><h2>لا يوجد بروفايدر بعد</h2><p>أضف Anthropic أو أي خدمة متوافقة مع OpenAI.</p><a class="button" href="{% url 'provider-new' %}">إضافة أول بروفايدر</a></div>
+  {% endfor %}
+</section>
+{% endblock %}

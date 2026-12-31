@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load usd %}
+{% block title %}{{ row }}{% endblock %}
+{% block content %}
+<a href="{% url 'portal' %}">→ كل البروفايدرز</a>
+<div class="line">
+  <h1><bdi>{{ row }}</bdi></h1>
+  <form method="post">{% csrf_token %}
+    {% if row.enabled %}<button class="secondary" name="action" value="disable">تعطيل</button>
+    {% elif not blocked and not missing_key %}<button name="action" value="enable">تفعيل</button>{% endif %}
+  </form>
+</div>
+<p>
+  <span class="tag {% if row.enabled %}accepted{% endif %}">{% if row.enabled %}مفعّل{% else %}معطّل{% endif %}</span>
+  <span class="tag">{{ row.get_kind_display }}</span>
+  {% if row.tested_at %}<span class="tag {% if row.test_ok %}accepted{% else %}failed{% endif %}">{% if row.test_ok %}نجح{% else %}فشل{% endif %} آخر اختبار · <bdi>{{ row.tested_at|date:"Y-m-d H:i" }}</bdi></span>{% endif %}
+</p>
+{% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
+{% if blocked %}<p role="alert">{{ blocked }}</p>{% elif missing_key %}<p class="note">أضف المفتاح لتتمكن من الاختبار والتفعيل.</p>{% endif %}
+<div class="columns">
+  <section class="panel">
+    <h2>الموديلات</h2>
+    {% for entry in models %}
+    <a class="row line" href="{% url 'provider-model' entry.pk %}">
+      <span><strong><bdi>{{ entry }}</bdi></strong>
+        <small>{% if entry.input_price is None or entry.output_price is None %}السعر غير مكتمل{% else %}لكل مليون رمز: إدخال <bdi>${{ entry.input_price|usd }}</bdi> · إخراج <bdi>${{ entry.output_price|usd }}</bdi>{% endif %}</small></span>
+      <span class="tag {% if entry.enabled %}accepted{% endif %}">{% if entry.enabled %}مفعّل{% else %}معطّل{% endif %}</span>
+    </a>
+    {% empty %}<p>أضف موديلًا واحدًا على الأقل لتختبر الاتصال.</p>{% endfor %}
+    <div class="row">
+      <h3>إضافة موديل</h3>
+      {% if names is not None %}<p role="status">{% if names %}اختر من {{ names|length }} موديل لدى البروفايدر.{% else %}لا توجد موديلات أخرى لدى البروفايدر.{% endif %}</p>{% endif %}
+      {% include "form.html" with form=forms.model submit="إضافة الموديل" action="model" %}
+      {% if not missing_key and not blocked %}<form method="post">{% csrf_token %}<button class="link" name="action" value="fetch">جلب قائمة الموديلات من البروفايدر</button></form>{% endif %}
+    </div>
+  </section>
+  <aside>
+    <section class="panel">
+      <h2>المفتاح</h2>
+      {% if row.sealed_key %}<p>محفوظ ومشفّر، وينتهي بـ <bdi>{{ row.key_hint }}</bdi></p>{% else %}<p>لا يوجد مفتاح محفوظ.</p>{% endif %}
+      {% include "form.html" with form=forms.key submit="حفظ المفتاح" action="key" %}
+      {% if row.sealed_key %}<form method="post">{% csrf_token %}<button class="link danger" name="action" value="remove-key">حذف المفتاح{% if row.enabled %} وتعطيل البروفايدر{% endif %}</button></form>{% endif %}
+    </section>
+    <section class="panel">
+      <h2>الإعدادات</h2>
+      {% if custom_url %}<p>تغيير العنوان يحذف المفتاح ويعطّل البروفايدر.</p>{% endif %}
+      {% include "form.html" with form=forms.settings submit="حفظ الإعدادات" action="settings" %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

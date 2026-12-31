@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}إضافة بروفايدر{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a href="{% url 'provider-new' %}">→ تغيير النوع</a>
+  <h1>إضافة {{ kind }}</h1>
+  <section class="panel">{% include "form.html" with submit="إضافة البروفايدر" %}</section>
+</div>
+{% endblock %}

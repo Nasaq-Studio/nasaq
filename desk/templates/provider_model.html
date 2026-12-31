@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ entry }}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a href="{% url 'provider' entry.provider_id %}">→ <bdi>{{ entry.provider }}</bdi></a>
+  <h1><bdi>{{ entry.identifier }}</bdi></h1>
+  <section class="panel">
+    <h2>اختبار الاتصال</h2>
+    <p>يرسل رسالة قصيرة ثابتة إلى الموديل، وقد يحاسبك البروفايدر عليها بمبلغ بسيط.</p>
+    <form method="post">{% csrf_token %}<button class="secondary" name="action" value="test">اختبر الاتصال</button></form>
+  </section>
+  <section class="panel">
+    <h2>إعدادات الموديل</h2>
+    {% if entry.priced_at %}<p>آخر تعديل للسعر · <bdi>{{ entry.priced_at|date:"Y-m-d" }}</bdi></p>{% endif %}
+    {% include "form.html" with submit="حفظ الموديل" action="save" %}
+  </section>
+</div>
+{% endblock %}

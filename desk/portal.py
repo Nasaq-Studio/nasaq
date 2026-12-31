@@ -1,0 +1,253 @@
+"""Owner screens for providers and models."""
+
+from functools import wraps
+from time import time
+from urllib.parse import urlencode
+
+from django.contrib import messages
+from django.core.cache import cache
+from django.http import HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_GET, require_http_methods
+
+from . import gateway, providers, services
+from .adapters import ProviderError
+from .forms import (
+    ConfirmForm,
+    KeyForm,
+    ModelForm,
+    NewModelForm,
+    NewProviderForm,
+    ProviderForm,
+    to_usd,
+)
+from .models import ModelEntry, Provider
+from .vault import VaultError
+from .views import page
+
+OPEN_FOR = 600
+SUBMIT_FOR = 1200  # Time to finish a form that was opened in time.
+MAX_FAILURES = 5
+LOCKED_FOR = 300
+READY = (Provider.Kind.ANTHROPIC, Provider.Kind.OPENAI_COMPATIBLE)
+ERRORS = {
+    "auth": "رفض البروفايدر المفتاح أو صلاحياته.",
+    "quota": "رصيد الحساب لدى البروفايدر لا يكفي.",
+    "rate_limited": "طلبات كثيرة على الحساب. انتظر قليلًا ثم أعد المحاولة.",
+    "timeout": "لم يرد البروفايدر في الوقت المحدد.",
+    "unavailable": "تعذّر الوصول إلى البروفايدر. راجع العنوان وحالة الخدمة.",
+    "invalid_request": "رفض البروفايدر الطلب. راجع اسم الموديل والعنوان.",
+    "refused": "رفض الموديل الرد على رسالة الاختبار.",
+    "incomplete": "رد البروفايدر غير مفهوم. راجع العنوان ونوع البروفايدر.",
+}
+
+
+def confirmed(view):
+    """Ask for the password again before opening or saving sensitive settings."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        age = time() - request.session.get("confirmed_at", 0)
+        if 0 <= age < (SUBMIT_FOR if request.method == "POST" else OPEN_FOR):
+            return view(request, *args, **kwargs)
+        if request.method == "POST":
+            messages.error(request, "انتهت مدة التأكيد ولم يُحفظ التغيير.")
+        query = urlencode({"next": request.get_full_path()})
+        return redirect(f"{reverse('portal-confirm')}?{query}")
+
+    return never_cache(sensitive_post_parameters()(wrapper))
+
+
+@never_cache
+@sensitive_post_parameters()
+@require_http_methods(["GET", "POST"])
+def confirm(request):
+    target = request.GET.get("next", "")
+    if not target.startswith(reverse("portal")) or not url_has_allowed_host_and_scheme(
+        target, allowed_hosts=None
+    ):
+        target = reverse("portal")
+    form = ConfirmForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        # One web process serves this deployment, so its memory cache is enough.
+        attempts = f"confirm:{request.user.pk}"
+        cache.add(attempts, 0, LOCKED_FOR)
+        if cache.get(attempts, 0) >= MAX_FAILURES:
+            form.add_error(None, "محاولات كثيرة. انتظر خمس دقائق ثم أعد المحاولة.")
+        elif request.user.check_password(form.cleaned_data["password"]):
+            cache.delete(attempts)
+            request.session["confirmed_at"] = time()
+            return redirect(target)
+        else:
+            cache.set(attempts, cache.get(attempts, 0) + 1, LOCKED_FOR)
+            form.add_error("password", "كلمة المرور غير صحيحة.")
+    return page(request, "confirm.html", form=form)
+
+
+def portal_page(request, template, **context):
+    return page(
+        request, template, production=providers.in_production(), portal=True, **context
+    )
+
+
+@never_cache
+@require_GET
+def index(request):
+    rows = list(Provider.objects.prefetch_related("models"))
+    for row in rows:
+        row.problem = ERRORS.get(row.test_error, "")
+        row.active_models = sum(entry.enabled for entry in row.models.all())
+    return portal_page(request, "portal.html", rows=rows)
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def create(request):
+    kind = request.GET.get("kind", "")
+    if kind not in READY:
+        return portal_page(request, "provider_kind.html")
+    form = NewProviderForm(request.POST or None, kind=kind)
+    if request.method == "POST" and form.is_valid():
+        try:
+            provider = providers.create(request.user, kind=kind, **form.cleaned_data)
+        except (services.Conflict, VaultError) as exc:
+            form.add_error(None, problem(exc))
+        else:
+            messages.success(request, "أُضيف البروفايدر معطّلًا. أضف موديلًا ثم اختبره.")
+            return redirect("provider", pk=provider.pk)
+    return portal_page(
+        request, "provider_new.html", form=form, kind=Provider.Kind(kind).label
+    )
+
+
+def problem(exc):
+    if isinstance(exc, ProviderError):
+        return ERRORS.get(exc.code, "تعذّر إكمال الطلب.")
+    if isinstance(exc, VaultError):
+        return (
+            "تعذّر استخدام ملف التشفير provider_key. راجع وجوده، "
+            "أو أدخل مفتاح البروفايدر من جديد إذا تغيّر الملف."
+        )
+    return str(exc)
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def provider(request, pk):
+    row = get_object_or_404(Provider, pk=pk)
+    action = request.POST.get("action", "") if request.method == "POST" else ""
+    custom_url = row.kind == Provider.Kind.OPENAI_COMPATIBLE
+    names = None
+    forms = {
+        "settings": ProviderForm(
+            request.POST if action == "settings" else None,
+            custom_url=custom_url,
+            initial={
+                "name": row.name,
+                "base_url": row.base_url,
+                "monthly_limit": to_usd(row.monthly_limit),
+                "share_notes": row.share_notes,
+            },
+        ),
+        "key": KeyForm(request.POST if action == "key" else None),
+        "model": NewModelForm(request.POST if action == "model" else None),
+    }
+    form = forms.get(action)
+    if request.method == "POST" and (form is None or form.is_valid()):
+        try:
+            if action == "settings":
+                changed = providers.update(pk, request.user, **form.cleaned_data)
+                if changed.base_url != row.base_url:
+                    text = "تغيّر العنوان، فعُطّل البروفايدر وحُذف مفتاحه. أدخل المفتاح من جديد."
+                    messages.warning(request, text)
+                else:
+                    messages.success(request, "حُفظت الإعدادات.")
+            elif action == "key":
+                providers.set_key(pk, request.user, form.cleaned_data["key"])
+                messages.success(request, "حُفظ المفتاح مشفرًا. اختبر الاتصال.")
+            elif action == "remove-key":
+                providers.set_key(pk, request.user, "")
+                messages.success(request, "حُذف المفتاح.")
+            elif action in ("enable", "disable"):
+                providers.set_enabled(pk, request.user, action == "enable")
+                messages.success(
+                    request,
+                    "فُعّل البروفايدر." if action == "enable" else "عُطّل البروفايدر.",
+                )
+            elif action == "model":
+                name = form.cleaned_data["identifier"]
+                if row.models.filter(identifier=name).exists():
+                    raise services.Conflict("هذا الموديل مضاف بالفعل.")
+                entry = providers.save_model(pk, request.user, name)
+                return redirect("provider-model", pk=entry.pk)
+            elif action == "fetch":
+                names = gateway.list_models(row)
+                known = set(row.models.values_list("identifier", flat=True))
+                names = [name for name in names if name not in known]
+                forms["model"] = NewModelForm(names=names)
+            else:
+                return HttpResponseBadRequest()
+        except (services.Conflict, VaultError, ProviderError) as exc:
+            if form:
+                form.add_error(None, problem(exc))
+            else:
+                messages.error(request, problem(exc))
+                return redirect("provider", pk=pk)
+        else:
+            if action != "fetch":
+                return redirect("provider", pk=pk)
+    row.refresh_from_db()
+    return portal_page(
+        request,
+        "provider.html",
+        row=row,
+        custom_url=custom_url,
+        forms=forms,
+        names=names,
+        blocked=providers.blocked_reason(row),
+        missing_key=providers.missing_key(row),
+        problem=ERRORS.get(row.test_error, ""),
+        models=row.models.all(),
+    )
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def model(request, pk):
+    entry = get_object_or_404(ModelEntry.objects.select_related("provider"), pk=pk)
+    action = request.POST.get("action", "") if request.method == "POST" else ""
+    form = ModelForm(
+        request.POST if action == "save" else None,
+        initial={
+            "label": entry.label,
+            "input_price": to_usd(entry.input_price),
+            "output_price": to_usd(entry.output_price),
+            "max_output": entry.max_output,
+            "enabled": entry.enabled,
+        },
+    )
+    if action == "test":
+        try:
+            error = gateway.check_connection(entry)
+        except (services.Conflict, VaultError) as exc:
+            messages.error(request, problem(exc))
+        else:
+            if error:
+                messages.error(request, ERRORS.get(error, "فشل الاختبار."))
+            else:
+                messages.success(request, "نجح الاتصال ورد الموديل.")
+        return redirect("provider-model", pk=pk)
+    if action == "save":
+        if form.is_valid():
+            providers.save_model(
+                entry.provider_id, request.user, entry.identifier, **form.cleaned_data
+            )
+            messages.success(request, "حُفظ الموديل.")
+            return redirect("provider", pk=entry.provider_id)
+    elif request.method == "POST":
+        return HttpResponseBadRequest()
+    return portal_page(request, "provider_model.html", entry=entry, form=form)
