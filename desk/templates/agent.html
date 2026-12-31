@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{% if row %}{{ row }}{% else %}إضافة Agent{% endif %}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a href="{% url 'team' %}">→ الفريق</a>
+  {% if row %}
+  <div class="line">
+    <h1><bdi>{{ row }}</bdi></h1>
+    <form method="post">{% csrf_token %}
+      {% if row.enabled %}<button class="secondary" name="action" value="disable">تعطيل</button>
+      {% elif not model_problem %}<button name="action" value="enable">تفعيل</button>{% endif %}
+    </form>
+  </div>
+  <p><span class="tag {% if row.enabled %}accepted{% endif %}">{% if row.enabled %}مفعّل{% else %}معطّل{% endif %}</span></p>
+  {% if not row.primary %}<p class="note">اختر موديلًا لتتمكن من التجربة والتفعيل.</p>
+  {% elif problem %}<p role="alert">غير متاح للـ Orchestrator: {{ problem }}</p>
+  {% elif spare_problem %}<p role="alert">لن يعمل البديل: {{ spare_problem }}</p>{% endif %}
+  {% if not model_problem %}
+  <section class="panel">
+    <h2>تجربة</h2>
+    <p>ترسل المهمة إلى <bdi>{{ row.primary.title }}</bdi> بالإعدادات المحفوظة. نداء حقيقي {% if row.primary.provider.is_subscription %}من حصة اشتراكك{% else %}قد يُحسب بتكلفة{% endif %}، ولا يُحفظ نصه.</p>
+    {% if answer is not None %}<div class="reply" role="status" dir="auto">{{ answer }}</div>{% endif %}
+    {% include "form.html" with form=trial submit="جرّب" action="try" %}
+  </section>
+  {% endif %}
+  {% else %}<h1>إضافة Agent</h1>{% endif %}
+  <section class="panel">
+    {% if row %}<h2>الإعدادات</h2>{% endif %}
+    {% include "form.html" with submit="حفظ الـ Agent" action="save" %}
+  </section>
+</div>
+{% endblock %}

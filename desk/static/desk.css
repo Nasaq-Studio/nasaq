@@ -91,6 +91,7 @@ label { display:block; font-weight:500; margin:15px 0 6px }
 form > button:not(.link) { margin-top:17px }
 form + form > .link { margin-top:12px }
 .providers { margin-top:18px }
+.reply { white-space:pre-wrap; background:var(--tint); border-radius:10px; padding:14px 16px; margin-top:10px }
 .actions { display:flex; align-items:center; gap:18px; flex-wrap:wrap }
 .scroll { overflow-x:auto; margin-top:14px }
 table { width:100%; border-collapse:collapse; font-size:15px; font-variant-numeric:tabular-nums }

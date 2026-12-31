@@ -192,6 +192,69 @@ class ModelChoice(forms.ModelChoiceField):
         return entry.title
 
 
+def model_rows(entries, *current):
+    """Usable models, plus current choices so that saving never drops them."""
+    ids = [entry.pk for entry in entries] + [entry.pk for entry in current if entry]
+    return ModelEntry.objects.select_related("provider").filter(pk__in=ids)
+
+
+class AgentForm(forms.Form):
+    name = forms.CharField(label="الاسم", max_length=60)
+    summary = forms.CharField(
+        label="متى يُستخدم",
+        max_length=200,
+        help_text="يقرؤه الـ Orchestrator ليختار المناسب. مثل: يكتب الأدلة والتوثيق.",
+    )
+    instructions = forms.CharField(
+        label="التعليمات",
+        max_length=2000,
+        widget=forms.Textarea(attrs={"rows": 6}),
+        help_text="يقرؤها الـ Agent مع كل مهمة. تصل إلى البروفايدر، فلا تكتب فيها أسرارًا.",
+    )
+    primary = ModelChoice(
+        None, label="الموديل", empty_label="دون موديل", required=False
+    )
+    fallback = ModelChoice(
+        None,
+        label="الموديل البديل",
+        empty_label="دون بديل",
+        required=False,
+        help_text="يعمل مرة واحدة إذا تعطّل الموديل الأساسي أو كان مزدحمًا.",
+    )
+
+    def __init__(self, *args, entries, agent=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        current = (agent.primary, agent.fallback) if agent else ()
+        for name in ("primary", "fallback"):
+            self.fields[name].queryset = model_rows(entries, *current)
+
+
+class TaskForm(forms.Form):
+    task = forms.CharField(
+        label="مهمة قصيرة",
+        max_length=1200,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+
+
+class OrchestratorForm(forms.Form):
+    primary = ModelChoice(
+        None, label="الموديل", empty_label="دون موديل", required=False
+    )
+    max_steps = forms.IntegerField(
+        label="أقصى عدد خطوات للطلب", min_value=1, max_value=6
+    )
+    max_cost = UsdField(
+        places=2,
+        label="أقصى تكلفة للطلب بالدولار",
+        help_text="لا يشمل الاشتراكات لأنها دون سعر. يحدّها عدد الخطوات.",
+    )
+
+    def __init__(self, *args, entries, lead, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["primary"].queryset = model_rows(entries, lead.primary)
+
+
 class RouteForm(forms.Form):
     """One main model for each use, and an optional one for outages."""
 
@@ -206,8 +269,6 @@ class RouteForm(forms.Form):
 
     def __init__(self, *args, entries, **kwargs):
         super().__init__(*args, **kwargs)
-        rows = ModelEntry.objects.select_related("provider").filter(
-            pk__in=[entry.pk for entry in entries]
-        )
+        rows = model_rows(entries)
         for field in self.fields.values():
             field.queryset = rows
