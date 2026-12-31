@@ -158,7 +158,8 @@ class ModelEntry(models.Model):
     input_price = models.PositiveBigIntegerField(null=True)
     output_price = models.PositiveBigIntegerField(null=True)
     priced_at = models.DateTimeField(null=True)
-    max_output = models.PositiveIntegerField(default=1024)
+    # Includes hidden reasoning, so a low limit can cut off a short answer.
+    max_output = models.PositiveIntegerField(default=4096)
     enabled = models.BooleanField(default=False)
 
     class Meta:
