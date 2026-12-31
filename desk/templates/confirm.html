@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}تأكيد الهوية{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>أكّد أنك المالك</h1>
+  <p>إعدادات البروفايدرز تتحكم في المفاتيح والتكلفة. يسري التأكيد 10 دقائق.</p>
+  <section class="panel">{% include "form.html" with submit="متابعة" %}</section>
+</div>
+{% endblock %}

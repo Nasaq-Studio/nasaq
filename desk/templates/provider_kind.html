@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}إضافة بروفايدر{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a href="{% url 'portal' %}">→ كل البروفايدرز</a>
+  <h1>اختر نوع البروفايدر</h1>
+  <section class="panel">
+    <a class="row line" href="?kind=anthropic"><span><strong>Anthropic</strong><small>موديلات Claude بمفتاح API</small></span><span>←</span></a>
+    <a class="row line" href="?kind=openai_compatible"><span><strong>OpenAI أو خدمة متوافقة معها</strong><small>بمفتاح API، أو برنامج على جهازك مثل Ollama</small></span><span>←</span></a>
+  </section>
+  <p>اشتراكات Claude Code وCodex ستُضاف في خطوة لاحقة، للتطوير فقط.</p>
+</div>
+{% endblock %}

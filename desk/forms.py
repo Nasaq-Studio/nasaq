@@ -40,3 +40,128 @@ class ReviewForm(forms.Form):
         choices=[(v, v) for v in ("edit", "accept", "reject", "refresh")]
     )
     text = forms.CharField(required=False, max_length=6000)
+
+
+MICRO = 1_000_000
+
+
+def to_usd(micro):
+    """Plain digits: 3000000 -> '3', 100000 -> '0.1'."""
+    if micro is None:
+        return ""
+    text = f"{micro // MICRO}.{micro % MICRO:06d}"
+    return text.rstrip("0").rstrip(".")
+
+
+class UsdField(forms.DecimalField):
+    """Edited in dollars, stored as integer micro-USD."""
+
+    def __init__(self, *, places=6, **kwargs):
+        super().__init__(
+            min_value=0, max_value=1_000_000, decimal_places=places, **kwargs
+        )
+
+    def clean(self, value):
+        value = super().clean(value)
+        return None if value is None else int(value * MICRO)
+
+
+class ConfirmForm(forms.Form):
+    password = forms.CharField(
+        label="كلمة مرور المالك",
+        strip=False,
+        max_length=256,
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "current-password", "autofocus": True}
+        ),
+    )
+
+
+def key_field(**kwargs):
+    # A password input never renders the submitted value back into the page.
+    return forms.CharField(
+        max_length=600,
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "new-password", "dir": "ltr"}
+        ),
+        **kwargs,
+    )
+
+
+class KeyForm(forms.Form):
+    key = key_field(label="المفتاح الجديد")
+
+
+class ProviderForm(forms.Form):
+    name = forms.CharField(label="الاسم", max_length=60)
+    base_url = forms.CharField(
+        label="عنوان الـ API",
+        max_length=300,
+        widget=forms.TextInput(attrs={"dir": "ltr", "inputmode": "url"}),
+        help_text="مثل https://api.openai.com/v1. لبرنامج على جهازك مثل Ollama "
+        "استخدم http://host.docker.internal:11434/v1 وليس localhost.",
+    )
+    monthly_limit = UsdField(
+        places=2,
+        label="حد الصرف الشهري بالدولار",
+        help_text="يُحفظ الآن ولا يوقف النداءات بعد.",
+    )
+    share_notes = forms.BooleanField(
+        label="السماح بإرسال ملاحظات المشاريع إليه", required=False
+    )
+
+    def __init__(self, *args, custom_url, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not custom_url:
+            del self.fields["base_url"]
+
+
+class NewProviderForm(ProviderForm):
+    key = key_field(
+        label="مفتاح الـ API",
+        required=False,
+        help_text="يُحفظ مشفرًا ولا يظهر مرة أخرى. يمكنك إضافته لاحقًا.",
+    )
+    field_order = ["name", "base_url", "key", "monthly_limit", "share_notes"]
+
+    def __init__(self, *args, kind, **kwargs):
+        initial = {"monthly_limit": "10"}
+        if kind == "anthropic":
+            initial["name"] = "Anthropic"
+        super().__init__(
+            *args, custom_url=kind == "openai_compatible", initial=initial, **kwargs
+        )
+
+
+class NewModelForm(forms.Form):
+    identifier = forms.RegexField(
+        r"\A[!-~]+\Z",
+        label="معرّف الموديل",
+        max_length=120,
+        widget=forms.TextInput(attrs={"dir": "ltr", "placeholder": "claude-opus-5-6"}),
+        error_messages={"invalid": "اكتب المعرّف كما يحدده البروفايدر، دون مسافات."},
+    )
+
+    def __init__(self, *args, names=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if names:
+            self.fields["identifier"].widget = forms.Select(
+                attrs={"dir": "ltr"}, choices=[(name, name) for name in names]
+            )
+
+
+class ModelForm(forms.Form):
+    label = forms.CharField(label="اسم العرض", max_length=80, required=False)
+    input_price = UsdField(
+        label="سعر الإدخال لكل مليون رمز بالدولار",
+        required=False,
+        help_text="من صفحة أسعار البروفايدر. اتركه فارغًا إذا كنت لا تعرفه.",
+    )
+    output_price = UsdField(label="سعر الإخراج لكل مليون رمز بالدولار", required=False)
+    max_output = forms.IntegerField(
+        label="أقصى عدد رموز للرد",
+        min_value=16,
+        max_value=128_000,
+        help_text="يشمل تفكير الموديل غير الظاهر. الرقم القليل قد يقطع الرد.",
+    )
+    enabled = forms.BooleanField(label="الموديل مفعّل", required=False)

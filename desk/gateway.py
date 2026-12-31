@@ -1,5 +1,7 @@
 """Connect a stored provider to its adapter. Never hold a transaction here."""
 
+import re
+
 from django.utils import timezone
 
 from . import providers
@@ -23,6 +25,14 @@ def adapter_for(provider):
             providers.reveal_key(provider), provider.base_url
         )
     raise Conflict("هذا النوع غير متاح بعد.")
+
+
+def list_models(provider):
+    """Names offered by the provider, limited to what the form can store."""
+    if providers.missing_key(provider):
+        raise Conflict("أضف المفتاح أولًا.")
+    names = adapter_for(provider).list_models()
+    return [name for name in names if re.fullmatch(r"[!-~]{1,120}", name)][:500]
 
 
 def check_connection(entry):

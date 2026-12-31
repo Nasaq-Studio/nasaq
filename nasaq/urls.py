@@ -1,7 +1,7 @@
 from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path
 
-from desk import studio, views
+from desk import portal, studio, views
 
 urlpatterns = [
     path("health/", views.health, name="health"),
@@ -21,4 +21,9 @@ urlpatterns = [
     path("projects/<int:pk>/retire/<int:fact_id>/", views.retire, name="retire"),
     path("runtime/", views.control, name="control"),
     path("events/", views.events, name="events"),
+    path("admin/", portal.index, name="portal"),
+    path("admin/confirm/", portal.confirm, name="portal-confirm"),
+    path("admin/providers/new/", portal.create, name="provider-new"),
+    path("admin/providers/<int:pk>/", portal.provider, name="provider"),
+    path("admin/models/<int:pk>/", portal.model, name="provider-model"),
 ]
