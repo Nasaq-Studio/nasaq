@@ -3,6 +3,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from desk.models import Project, Runtime
+from desk.providers import enforce_environment
 from nasaq.secrets import secret
 
 
@@ -11,6 +12,7 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        enforce_environment()
         Runtime.objects.get_or_create(pk=1)
         Project.objects.get_or_create(name="Nasaq Studio")
         users = get_user_model().objects

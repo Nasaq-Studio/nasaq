@@ -3,6 +3,8 @@ x-app: &app
   image: nasaq-app:local
   build: .
   restart: unless-stopped
+  # This file serves loopback only. A production file must not set development.
+  environment: {NASAQ_ENV: development}
   secrets: [app_password, django_key]
   read_only: true
   tmpfs: [/tmp]
@@ -72,7 +74,7 @@ services:
       db: {condition: service_healthy}
   web:
     <<: *app
-    secrets: [app_password, django_key, dl_key]
+    secrets: [app_password, django_key, dl_key, provider_key]
     depends_on:
       init: {condition: service_completed_successfully}
       brain: {condition: service_started}
@@ -104,6 +106,7 @@ services:
   worker:
     <<: *app
     command: ["python", "manage.py", "work"]
+    secrets: [app_password, django_key, provider_key]
   test-db:
     image: postgres:17-alpine
     profiles: [test]
@@ -124,6 +127,7 @@ services:
     command: ["python", "manage.py", "test", "desk", "-v", "2"]
     environment:
       TEST_DB: "1"
+      NASAQ_ENV: development
     secrets: [test_password, django_key]
     depends_on:
       test-db: {condition: service_healthy}
@@ -142,3 +146,4 @@ secrets:
   app_password: {file: ./.local/app_password}
   owner_password: {file: ./.local/owner_password}
   test_password: {file: ./.local/test_password}
+  provider_key: {file: ./.local/provider_key}

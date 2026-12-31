@@ -164,7 +164,7 @@ def control(request):
 
 @require_GET
 def events(request):
-    rows = Event.objects.select_related("actor", "project", "brief")
+    rows = Event.objects.select_related("actor", "project", "brief", "provider")
     return page(
         request,
         "events.html",

@@ -9,6 +9,7 @@
     <div><strong>{{ event.get_kind_display }}</strong>
       {% if event.project %} · <a href="{% url 'memory' event.project_id %}">{{ event.project }}</a>{% endif %}
       {% if event.brief %} · <a href="{% url 'detail' event.brief_id %}">{{ event.brief.reference }}</a>{% endif %}
+      {% if event.provider %} · <bdi>{{ event.provider }}</bdi>{% endif %}
       {% if event.draft_id %} · نسخة {{ event.draft_id }}{% endif %}
     </div>
     <small>{% if event.actor_id %}المالك{% else %}نَسَق{% endif %} · <bdi>{{ event.created_at|date:"Y-m-d H:i:s" }}</bdi></small>

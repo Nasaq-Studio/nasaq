@@ -106,6 +106,129 @@ class Turn(models.Model):
         indexes = [models.Index(fields=["project", "id"])]
 
 
+class Provider(models.Model):
+    """A model service configured by the owner. Money is in integer micro-USD."""
+
+    class Kind(models.TextChoices):
+        ANTHROPIC = "anthropic", "Anthropic API"
+        OPENAI_COMPATIBLE = "openai_compatible", "OpenAI-compatible API"
+        CLAUDE_CLI = "claude_cli", "اشتراك Claude Code"
+        CODEX_CLI = "codex_cli", "اشتراك Codex"
+
+    SUBSCRIPTIONS = frozenset({Kind.CLAUDE_CLI, Kind.CODEX_CLI})
+
+    name = models.CharField(max_length=60, unique=True)
+    kind = models.CharField(max_length=20, choices=Kind)
+    base_url = models.CharField(max_length=300, blank=True)
+    sealed_key = models.TextField(blank=True, editable=False)
+    key_hint = models.CharField(max_length=4, blank=True, editable=False)
+    enabled = models.BooleanField(default=False)
+    share_notes = models.BooleanField(default=False)
+    monthly_limit = models.PositiveBigIntegerField(default=10_000_000)
+    tested_at = models.DateTimeField(null=True)
+    test_ok = models.BooleanField(null=True)
+    test_error = models.CharField(max_length=20, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(kind="openai_compatible") & ~Q(base_url=""))
+                | (~Q(kind="openai_compatible") & Q(base_url="")),
+                name="custom_url_only_when_compatible",
+            ),
+            models.CheckConstraint(
+                condition=~Q(kind__in=["claude_cli", "codex_cli"]) | Q(sealed_key=""),
+                name="subscriptions_hold_no_key",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class ModelEntry(models.Model):
+    provider = models.ForeignKey(
+        Provider, on_delete=models.PROTECT, related_name="models"
+    )
+    identifier = models.CharField(max_length=120)
+    label = models.CharField(max_length=80, blank=True)
+    # Micro-USD per million tokens. Empty means the owner has not set a price.
+    input_price = models.PositiveBigIntegerField(null=True)
+    output_price = models.PositiveBigIntegerField(null=True)
+    priced_at = models.DateTimeField(null=True)
+    max_output = models.PositiveIntegerField(default=1024)
+    enabled = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["provider_id", "identifier"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "identifier"], name="unique_provider_model"
+            )
+        ]
+
+    def __str__(self):
+        return self.label or self.identifier
+
+
+class Purpose(models.TextChoices):
+    CHAT = "chat", "المحادثة"
+    DRAFT = "draft", "المسودات"
+
+
+class Route(models.Model):
+    """The owner's model choice for each use."""
+
+    purpose = models.CharField(max_length=12, choices=Purpose, primary_key=True)
+    primary = models.ForeignKey(ModelEntry, on_delete=models.PROTECT, related_name="+")
+    fallback = models.ForeignKey(
+        ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(fallback=None) | ~Q(fallback=models.F("primary")),
+                name="fallback_differs_from_primary",
+            )
+        ]
+
+
+class Call(models.Model):
+    """Usage of one provider request. Never stores prompts or replies."""
+
+    class State(models.TextChoices):
+        RESERVED = "reserved", "قيد التنفيذ"
+        DONE = "done", "اكتمل"
+        FAILED = "failed", "فشل"
+        LOST = "lost", "ضاع الرد"
+
+    class Billing(models.TextChoices):
+        API = "api", "API"
+        SUBSCRIPTION = "subscription", "اشتراك"
+
+    model = models.ForeignKey(
+        ModelEntry, on_delete=models.PROTECT, related_name="calls"
+    )
+    purpose = models.CharField(max_length=12, choices=Purpose)
+    state = models.CharField(max_length=12, choices=State, default=State.RESERVED)
+    billing = models.CharField(max_length=12, choices=Billing)
+    error = models.CharField(max_length=20, blank=True)
+    input_tokens = models.PositiveIntegerField(null=True)
+    output_tokens = models.PositiveIntegerField(null=True)
+    reserved_cost = models.PositiveBigIntegerField(default=0)
+    cost = models.PositiveBigIntegerField(null=True)
+    duration_ms = models.PositiveIntegerField(null=True)
+    provider_request_id = models.CharField(max_length=120, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        indexes = [models.Index(fields=["model", "created_at"])]
+
+
 class Event(models.Model):
     class Kind(models.TextChoices):
         CREATED = "created", "إضافة مشروع"
@@ -120,6 +243,13 @@ class Event(models.Model):
         FAILED = "failed", "توقف إعداد الطلب"
         PAUSED = "paused", "إيقاف العامل مؤقتًا"
         RESUMED = "resumed", "استئناف العامل"
+        PROVIDER_ADDED = "provider_added", "إضافة بروفايدر"
+        PROVIDER_CHANGED = "provider_changed", "تعديل بروفايدر"
+        PROVIDER_KEY = "provider_key", "تغيير مفتاح بروفايدر"
+        PROVIDER_ON = "provider_on", "تفعيل بروفايدر"
+        PROVIDER_OFF = "provider_off", "تعطيل بروفايدر"
+        MODEL_CHANGED = "model_changed", "تعديل موديل"
+        ROUTE_CHANGED = "route_changed", "تغيير الموديل المستخدم"
 
     kind = models.CharField(max_length=20, choices=Kind)
     actor = models.ForeignKey(
@@ -131,6 +261,7 @@ class Event(models.Model):
     )
     draft = models.ForeignKey(Draft, null=True, on_delete=models.PROTECT)
     fact = models.ForeignKey(Fact, null=True, on_delete=models.PROTECT)
+    provider = models.ForeignKey(Provider, null=True, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

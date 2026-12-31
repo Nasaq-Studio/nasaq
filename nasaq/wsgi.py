@@ -14,3 +14,7 @@ from django.core.wsgi import get_wsgi_application
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "nasaq.settings")
 
 application = get_wsgi_application()
+
+from desk.providers import enforce_environment  # noqa: E402 - needs loaded apps
+
+enforce_environment()
