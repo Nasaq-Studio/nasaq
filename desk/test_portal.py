@@ -56,11 +56,13 @@ class PortalTests(TestCase):
 
     def test_pages_need_login_and_a_recent_password(self):
         row = self.provider()
-        entry = providers.save_model(row.pk, self.owner, "m1")
+        providers.set_enabled(row.pk, self.owner, True)
+        entry = providers.save_model(row.pk, self.owner, "m1", enabled=True)
         urls = [
             reverse("provider-new"),
             reverse("provider", args=[row.pk]),
             reverse("provider-model", args=[entry.pk]),
+            reverse("routes"),
         ]
         for url in [reverse("portal"), reverse("portal-confirm"), *urls]:
             self.assertIn("/login/", Client().get(url).headers["Location"])
@@ -254,3 +256,35 @@ class PortalTests(TestCase):
         response = self.post("provider", row.pk, action="enable")
         row.refresh_from_db()
         self.assertFalse(row.enabled)
+
+    def test_owner_chooses_a_model_for_each_use(self):
+        self.confirm()
+        page = self.client.get(reverse("portal"))
+        self.assertContains(page, "لم تختر موديلًا بعد")
+        self.assertRedirects(self.client.get(reverse("routes")), reverse("portal"))
+        first = self.provider()
+        providers.set_enabled(first.pk, self.owner, True)
+        one, two = (
+            providers.save_model(first.pk, self.owner, name, enabled=True)
+            for name in ("m1", "m2")
+        )
+        off = providers.save_model(first.pk, self.owner, "m3")
+        self.assertNotContains(self.client.get(reverse("routes")), "m3")
+        self.post("routes", chat=one.pk, chat_fallback=two.pk, draft=two.pk)
+        chosen = providers.routes()
+        self.assertEqual((chosen["chat"].primary, chosen["chat"].fallback), (one, two))
+        self.assertEqual(
+            (chosen["draft"].primary, chosen["draft"].fallback), (two, None)
+        )
+        changes = Event.objects.filter(kind="route_changed")
+        self.assertEqual(changes.count(), 2)
+        self.post("routes", chat=two.pk, draft=two.pk)
+        self.assertEqual(changes.count(), 3)  # Only the changed use is logged.
+        # An error in one use must not save the other.
+        page = self.post("routes", chat=one.pk, draft=two.pk, draft_fallback=two.pk)
+        self.assertContains(page, "بديلًا مختلفًا")
+        self.assertEqual(providers.routes()["chat"].primary, two)
+        self.post("routes", chat=off.pk, draft=two.pk)
+        self.assertEqual(providers.routes()["chat"].primary, two)
+        providers.set_enabled(first.pk, self.owner, False)
+        self.assertContains(self.client.get(reverse("portal")), "الموديل معطّل")

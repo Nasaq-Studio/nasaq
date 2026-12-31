@@ -10,8 +10,8 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from . import vault
+from .errors import Conflict
 from .models import Event, ModelEntry, Provider, Route
-from .services import Conflict
 
 LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
 
@@ -127,10 +127,35 @@ def _untested(provider):
 
 
 def missing_key(provider):
-    keyless = provider.kind in Provider.SUBSCRIPTIONS or (
-        provider.base_url and is_local(provider.base_url)
-    )
+    keyless = provider.kind in Provider.SUBSCRIPTIONS or on_device(provider)
     return not keyless and not provider.sealed_key
+
+
+def on_device(provider):
+    return bool(provider.base_url) and is_local(provider.base_url)
+
+
+def usable(entry):
+    provider = entry.provider
+    return (
+        entry.enabled
+        and provider.enabled
+        and not blocked_reason(provider)
+        and not missing_key(provider)
+    )
+
+
+def usable_models():
+    rows = ModelEntry.objects.select_related("provider").order_by(
+        "provider__name", "identifier"
+    )
+    return [entry for entry in rows if usable(entry)]
+
+
+def routes():
+    """The owner's choices by purpose. A missing purpose has no choice yet."""
+    rows = Route.objects.select_related("primary__provider", "fallback__provider")
+    return {row.purpose: row for row in rows}
 
 
 @transaction.atomic

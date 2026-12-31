@@ -1,6 +1,6 @@
 from django import forms
 
-from .models import Brief, Fact, Project
+from .models import Brief, Fact, ModelEntry, Project
 
 
 class ProjectForm(forms.Form):
@@ -107,7 +107,9 @@ class ProviderForm(forms.Form):
         help_text="يُحفظ الآن ولا يوقف النداءات بعد.",
     )
     share_notes = forms.BooleanField(
-        label="السماح بإرسال ملاحظات المشاريع إليه", required=False
+        label="السماح بإرسال ملاحظات المشاريع إليه",
+        required=False,
+        help_text="عند التفعيل يصل إليه مقتطف من أحدث خمس ملاحظات في المشروع مع كل رسالة.",
     )
 
     def __init__(self, *args, custom_url, **kwargs):
@@ -165,3 +167,29 @@ class ModelForm(forms.Form):
         help_text="يشمل تفكير الموديل غير الظاهر. الرقم القليل قد يقطع الرد.",
     )
     enabled = forms.BooleanField(label="الموديل مفعّل", required=False)
+
+
+class ModelChoice(forms.ModelChoiceField):
+    def label_from_instance(self, entry):
+        return entry.title
+
+
+class RouteForm(forms.Form):
+    """One main model for each use, and an optional one for outages."""
+
+    chat = ModelChoice(None, label="موديل المحادثة", empty_label="اختر الموديل")
+    chat_fallback = ModelChoice(
+        None, label="بديل المحادثة", empty_label="دون بديل", required=False
+    )
+    draft = ModelChoice(None, label="موديل المسودات", empty_label="اختر الموديل")
+    draft_fallback = ModelChoice(
+        None, label="بديل المسودات", empty_label="دون بديل", required=False
+    )
+
+    def __init__(self, *args, entries, **kwargs):
+        super().__init__(*args, **kwargs)
+        rows = ModelEntry.objects.select_related("provider").filter(
+            pk__in=[entry.pk for entry in entries]
+        )
+        for field in self.fields.values():
+            field.queryset = rows

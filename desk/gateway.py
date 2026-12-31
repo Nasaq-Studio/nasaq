@@ -1,6 +1,8 @@
 """Connect a stored provider to its adapter. Never hold a transaction here."""
 
 import re
+from threading import BoundedSemaphore, Lock
+from time import monotonic
 
 from django.utils import timezone
 
@@ -11,8 +13,8 @@ from .adapters import (
     ProviderError,
     Request,
 )
-from .models import Provider
-from .services import Conflict
+from .errors import Conflict
+from .models import Call, Provider
 
 
 def adapter_for(provider):
@@ -25,6 +27,71 @@ def adapter_for(provider):
             providers.reveal_key(provider), provider.base_url
         )
     raise Conflict("هذا النوع غير متاح بعد.")
+
+
+_slots = {}
+_slots_lock = Lock()
+
+
+def _slot(provider):
+    """Limit simultaneous calls. A model on this device handles one at a time."""
+    local = providers.on_device(provider)
+    with _slots_lock:
+        return _slots.setdefault(
+            (provider.pk, local), BoundedSemaphore(1 if local else 3)
+        )
+
+
+def _record(entry, purpose, started, reply, error=None):
+    """Keep usage and cost only. Prompts and replies are never stored here."""
+    cost = tokens_in = tokens_out = None
+    if reply:
+        tokens_in, tokens_out = reply.input_tokens, reply.output_tokens
+        if None not in (tokens_in, tokens_out, entry.input_price, entry.output_price):
+            total = tokens_in * entry.input_price + tokens_out * entry.output_price
+            cost = -(-total // 1_000_000)
+    state = Call.State.DONE
+    if error:
+        state = Call.State.LOST if error.lost else Call.State.FAILED
+    Call.objects.create(
+        model=entry,
+        purpose=purpose,
+        state=state,
+        billing=Call.Billing.API,
+        error=error.code if error else "",
+        input_tokens=tokens_in,
+        output_tokens=tokens_out,
+        cost=cost,
+        duration_ms=int((monotonic() - started) * 1000),
+        provider_request_id=(reply.request_id if reply else "")[:120],
+    )
+
+
+def generate(entry, purpose, system, messages):
+    """One attempt with one model. The caller decides about a fallback."""
+    provider = entry.provider
+    adapter = adapter_for(provider)
+    slot = _slot(provider)
+    if not slot.acquire(blocking=False):
+        raise ProviderError("busy")
+    started = monotonic()
+    try:
+        reply = adapter.generate(
+            Request(
+                system=system,
+                messages=messages,
+                model=entry.identifier,
+                max_output_tokens=entry.max_output,
+                timeout=90 if providers.on_device(provider) else 60,
+            )
+        )
+    except ProviderError as exc:
+        _record(entry, purpose, started, exc.reply, exc)
+        raise
+    finally:
+        slot.release()
+    _record(entry, purpose, started, reply)
+    return reply
 
 
 def list_models(provider):

@@ -7,10 +7,6 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1] / ".local"
 root.mkdir(mode=0o700, exist_ok=True)
-# An empty optional secret keeps a fresh installation local-only.
-dl_key = root / "dl_key"
-if not dl_key.exists():
-    dl_key.touch(mode=0o444 if os.name != "nt" else 0o600)
 for key in (
     "db_root",
     "app_password",

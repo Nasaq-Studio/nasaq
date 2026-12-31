@@ -1,7 +1,8 @@
-"""Acquire pinned local models. Never load a partial or unverified download."""
+"""Acquire pinned speech models, and Qwen with --local-model. Never load a partial or unverified download."""
 
 import hashlib
 import shutil
+import sys
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -43,6 +44,8 @@ def verify(path, expected):
 if __name__ == "__main__":
     ROOT.mkdir(mode=0o700, exist_ok=True)
     for filename, remote, digest in MODELS:
+        if filename == "qwen.gguf" and "--local-model" not in sys.argv[1:]:
+            continue
         target = ROOT / filename
         if not target.exists():
             print(f"Downloading {filename} from Hugging Face...", flush=True)

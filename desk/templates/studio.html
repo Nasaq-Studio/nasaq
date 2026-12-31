@@ -34,9 +34,9 @@
       <canvas aria-hidden="true"></canvas>
       <div class="stagebar">
         <span class="badge"><i></i><span id="state" role="status">Starting</span></span>
-        <select id="provider" aria-label="AI model" autocomplete="off">
-          {% if dl_enabled %}<option value="dl">DeepSeek · Cloud</option>{% endif %}
-          <option value="qwen">Qwen · Local</option>
+        <select id="model" aria-label="AI model" autocomplete="off">
+          <option value="">Portal choice</option>
+          {% for item in models %}<option value="{{ item.id }}">{{ item.title }}</option>{% endfor %}
         </select>
         <button id="expand" title="Toggle focus view" aria-label="Toggle focus view" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5m0 6v5h-5M8 20H3v-5"/></svg></button>
       </div>
@@ -69,8 +69,8 @@
         <select id="language" title="Conversation language" aria-label="Conversation language"><option value="en">EN</option><option value="ar">عربي</option></select>
       </div>
       <div class="routing">
-        <span id="routeInfo"></span>
-        <label id="noteOption" hidden><input type="checkbox" autocomplete="off" id="shareNotes"> Share project notes</label>
+        <span id="routeInfo" dir="auto"></span>
+        <a id="setup" href="{% url 'portal' %}" hidden>Choose a model ↗</a>
         <span id="notesUnseen" class="unseen" role="status" dir="auto" hidden></span>
       </div>
       <div id="thread" role="log" aria-label="Conversation"></div>
@@ -84,8 +84,9 @@
         <h3>Latest request</h3><a id="latest">No requests yet</a>
         <a href="{% url 'memory' project.pk %}">Manage this project's memory ↗</a>
         <a href="{% url 'events' %}">Open full activity log ↗</a>
-        <p>DeepSeek sends your message or transcript and up to four recent cloud exchanges to dl.new. Sharing notes adds excerpts from up to five active notes. Audio, workspace actions and Qwen chats stay local.</p>
-        <p>If the cloud service is unreachable or its quota runs out, Qwen can answer locally. Check the source beside each reply. Review drafts before using them.</p>
+        <a href="{% url 'portal' %}">Manage AI models ↗</a>
+        <p>Your message and up to four recent exchanges go to the selected model. Exchanges answered by a local model are not sent to an outside provider. Project notes go only to providers you allowed. Audio and workspace actions stay local.</p>
+        <p>Check the source beside each reply. Review drafts before using them.</p>
       </div>
       <div id="composer">
         <div id="actions">
@@ -104,5 +105,7 @@
     </aside>
   </main>
   {{ history|json_script:"history" }}
+  {{ models|json_script:"models" }}
+  {{ defaults|json_script:"defaults" }}
 </body>
 </html>

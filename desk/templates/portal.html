@@ -6,8 +6,17 @@
   <a class="button" href="{% url 'provider-new' %}">＋ إضافة بروفايدر</a>
 </div>
 <p><span class="tag">{% if production %}بيئة الإنتاج{% else %}بيئة التطوير{% endif %}</span></p>
-<p class="note">يمكنك إضافة البروفايدرز واختبارها الآن. الاستوديو ما زال يعمل بـ Qwen وDeepSeek حتى يُربط بهذه الإعدادات.</p>
 <section class="panel">
+  <div class="line"><h2>الموديل المستخدم</h2>{% if can_choose %}<a href="{% url 'routes' %}">تغيير الاختيار</a>{% endif %}</div>
+  {% for use in uses %}
+  <div class="row line">
+    <span><strong>{{ use.label }}</strong><small>{% if use.route %}<bdi>{{ use.route.primary.title }}</bdi>{% if use.route.fallback %} · البديل: <bdi>{{ use.route.fallback.title }}</bdi>{% endif %}{% else %}لم تختر موديلًا بعد{% endif %}</small></span>
+    {% if use.usable %}<span class="tag accepted">يعمل</span>{% elif use.route %}<span class="tag failed">الموديل معطّل</span>{% else %}<span class="tag review">غير محدد</span>{% endif %}
+  </div>
+  {% endfor %}
+  {% if not can_choose %}<p>لتختار موديلًا، فعّل بروفايدر وموديلًا واحدًا على الأقل.</p>{% endif %}
+</section>
+<section class="panel providers">
   {% for row in rows %}
   <a class="row line" href="{% url 'provider' row.pk %}">
     <span><strong><bdi>{{ row }}</bdi></strong><small>{{ row.get_kind_display }} · موديلات مفعّلة: {{ row.active_models }}</small></span>

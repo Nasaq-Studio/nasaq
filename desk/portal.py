@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.core.cache import cache
+from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -23,9 +24,10 @@ from .forms import (
     NewModelForm,
     NewProviderForm,
     ProviderForm,
+    RouteForm,
     to_usd,
 )
-from .models import ModelEntry, Provider
+from .models import ModelEntry, Provider, Purpose
 from .vault import VaultError
 from .views import page
 
@@ -101,7 +103,50 @@ def index(request):
     for row in rows:
         row.problem = ERRORS.get(row.test_error, "")
         row.active_models = sum(entry.enabled for entry in row.models.all())
-    return portal_page(request, "portal.html", rows=rows)
+    chosen = providers.routes()
+    uses = [
+        {
+            "label": purpose.label,
+            "route": chosen.get(purpose),
+            "usable": purpose in chosen and providers.usable(chosen[purpose].primary),
+        }
+        for purpose in Purpose
+    ]
+    return portal_page(
+        request,
+        "portal.html",
+        rows=rows,
+        uses=uses,
+        can_choose=bool(providers.usable_models()),
+    )
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def routes(request):
+    entries = providers.usable_models()
+    if not entries:
+        messages.error(request, "فعّل بروفايدر وموديلًا واحدًا على الأقل أولًا.")
+        return redirect("portal")
+    initial = {}
+    for purpose, route in providers.routes().items():
+        initial[purpose] = route.primary_id
+        initial[f"{purpose}_fallback"] = route.fallback_id
+    form = RouteForm(request.POST or None, entries=entries, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        try:
+            with transaction.atomic():
+                for purpose in Purpose.values:
+                    fields = (purpose, f"{purpose}_fallback")
+                    if any(name in form.changed_data for name in fields):
+                        chosen = [form.cleaned_data[name] for name in fields]
+                        providers.set_route(request.user, purpose, *chosen)
+        except services.Conflict as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "حُفظ الاختيار، ويعمل من الرسالة التالية.")
+            return redirect("portal")
+    return portal_page(request, "routes.html", form=form)
 
 
 @confirmed

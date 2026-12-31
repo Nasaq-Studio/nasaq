@@ -5,8 +5,8 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from . import conversation, inference, services, speech
-from .models import Project
+from . import conversation, inference, providers, services, speech
+from .models import Project, Purpose
 
 
 def serialize(turn):
@@ -16,9 +16,29 @@ def serialize(turn):
         "reply": turn.reply,
         "language": turn.language,
         "kind": turn.kind,
-        "provider": turn.provider if turn.kind in ("draft", "chat") else "workspace",
+        "source": turn.source or "Workspace",
+        "fallback": turn.fallback,
         "shared_notes": turn.shared_notes,
         "brief": turn.brief_id,
+    }
+
+
+def model_option(entry):
+    return {
+        "id": entry.pk,
+        "title": entry.title,
+        "on_device": providers.on_device(entry.provider),
+        "share_notes": entry.provider.share_notes,
+    }
+
+
+def defaults():
+    """Models that answer when the owner picks none in the studio."""
+    chosen = providers.routes()
+    return {
+        purpose: model_option(chosen[purpose].primary)
+        for purpose in Purpose.values
+        if purpose in chosen and providers.usable(chosen[purpose].primary)
     }
 
 
@@ -43,7 +63,8 @@ def room(request):
             "project": project,
             "projects": projects,
             "history": history,
-            "dl_enabled": bool(inference.dl_key()),
+            "models": [model_option(entry) for entry in providers.usable_models()],
+            "defaults": defaults(),
         },
     )
 
@@ -52,8 +73,7 @@ def room(request):
 @require_GET
 def status(request, pk):
     data = conversation.activity(get_object_or_404(Project, pk=pk))
-    data["ready"] = inference.ready()
-    data["dl_enabled"] = bool(inference.dl_key())
+    data["defaults"] = defaults()
     return JsonResponse(data)
 
 
@@ -62,20 +82,21 @@ def send(request, pk):
     project = get_object_or_404(Project, pk=pk)
     prompt = request.POST.get("message", "").strip()
     language = request.POST.get("language", "")
-    provider = request.POST.get("provider", "qwen")
-    share = request.POST.get("share_notes", "0")
-    if (
-        provider not in ("qwen", "dl")
-        or share not in ("0", "1")
-        or (share == "1" and provider != "dl")
-    ):
-        return JsonResponse({"error": "invalid"}, status=400)
+    choice = request.POST.get("model", "")
     if not 1 <= len(prompt) <= 1200 or language not in ("ar", "en") or "\x00" in prompt:
         return JsonResponse({"error": "invalid"}, status=400)
     try:
         request_id = UUID(request.POST.get("request_id", ""))
     except ValueError:
         return JsonResponse({"error": "invalid"}, status=400)
+    entry = None
+    if choice:
+        # The browser can pick only a model that the owner enabled.
+        entry = next(
+            (row for row in providers.usable_models() if str(row.pk) == choice), None
+        )
+        if entry is None:
+            return JsonResponse({"error": "disabled"}, status=409)
     try:
         turn = conversation.reply(
             project,
@@ -83,8 +104,7 @@ def send(request, pk):
             prompt,
             language,
             request.user,
-            provider=provider,
-            share_notes=share == "1",
+            entry=entry,
         )
     except services.Conflict as exc:
         return JsonResponse({"error": str(exc)}, status=409)

@@ -17,8 +17,8 @@ from .adapters import (
     ProviderError,
     Request,
 )
+from .errors import Conflict
 from .models import Provider
-from .services import Conflict
 
 KEY = "sk-test-not-a-real-key-7Q2x"
 ASK = Request("Be brief.", [{"role": "user", "content": "سؤال"}], "m1", 300, 2)

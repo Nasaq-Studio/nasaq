@@ -219,20 +219,9 @@ canvas {
   color: #c9cce1;
   font-size: 12px;
 }
-.routing label {
-  display: inline-flex;
-  cursor: pointer;
-  gap: 5px;
-  align-items: center;
-  color: #d8ceff;
-}
 .routing .unseen {
   flex-basis: 100%;
   color: #ffd9a0;
-}
-.routing input {
-  accent-color: #bba5ff;
-  margin: 0;
 }
 .speaker {
   flex-wrap: wrap;

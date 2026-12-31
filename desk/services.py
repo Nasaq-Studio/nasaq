@@ -1,4 +1,4 @@
-"""Transactional application boundaries. No paid APIs or external writes."""
+"""Transactional application boundaries. Model calls stay outside transactions."""
 
 import logging
 from datetime import timedelta
@@ -7,13 +7,10 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import agent, identity, inference
+from .errors import Conflict
 from .models import Brief, Draft, Event, Fact, Project, Runtime
 
 log = logging.getLogger(__name__)
-
-
-class Conflict(Exception):
-    """The submitted action no longer describes the current data."""
 
 
 @transaction.atomic
@@ -98,7 +95,14 @@ def record_draft(brief, project, body, facts, *, actor=None):
 
 def _fail(brief, project, error):
     # Do not log potentially sensitive user input or continuously retry bad jobs.
-    log.error("Draft generation failed for %s (%s)", brief.pk, type(error).__name__)
+    # An InferenceError holds only a safe code.
+    reason = error if isinstance(error, inference.InferenceError) else ""
+    log.error(
+        "Draft generation failed for %s (%s %s)",
+        brief.pk,
+        type(error).__name__,
+        reason,
+    )
     brief.state = Brief.State.FAILED
     brief.save(update_fields=["state"])
     Event.objects.create(kind=Event.Kind.FAILED, project=project, brief=brief)
@@ -138,7 +142,7 @@ def _next_brief():
 
 
 @transaction.atomic
-def _save_model_draft(brief, project, facts, body, error):
+def _save_model_draft(brief, project, answer, error):
     gate = Runtime.objects.select_for_update().get(pk=1)
     gate.heartbeat = timezone.now()
     gate.save(update_fields=["heartbeat"])
@@ -151,7 +155,7 @@ def _save_model_draft(brief, project, facts, body, error):
     if error:
         _fail(current, latest, error)
     else:
-        record_draft(current, latest, body, facts)
+        record_draft(current, latest, answer.text, answer.facts)
     return True
 
 
@@ -159,18 +163,17 @@ def step():
     worked, job = _next_brief()
     if not job:
         return worked
-    # A studio draft was written by a model, so rewrite it with one. Always use the
-    # local model: queued work has no consent to send text to a cloud provider.
-    # Never hold a transaction or lock across network I/O.
+    # A studio draft was written by a model, so rewrite it with the owner's current
+    # draft model. Never hold a transaction or lock across network I/O.
     brief, project, facts, turn = job
-    body = error = None
+    answer = error = None
     try:
-        body = inference.generate(
+        answer = inference.generate(
             project, turn.prompt, turn.language, True, facts, before=turn.pk
         )
     except inference.InferenceError as exc:
         error = exc
-    return _save_model_draft(brief, project, facts, body, error)
+    return _save_model_draft(brief, project, answer, error)
 
 
 def is_stale(draft, project):

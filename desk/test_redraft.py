@@ -11,30 +11,33 @@ from .models import Brief, Project, Runtime
 
 
 class RedraftTests(TestCase):
+    text = "First AI draft"
+
     def setUp(self):
         self.owner = get_user_model().objects.create_user("owner")
         Runtime.objects.create()
         self.project = Project.objects.create(name="Studio")
         self.generate = self.enterContext(
-            patch("desk.inference.generate", return_value="First AI draft")
+            patch("desk.inference.generate", side_effect=self.write)
         )
 
-    def say(self, text, **options):
+    def write(self, project, prompt, language, draft, facts, **options):
+        return inference.Answer(self.text, "Test · m1", facts=tuple(facts))
+
+    def say(self, text):
         self.project.refresh_from_db()
-        return conversation.reply(
-            self.project, uuid4(), text, "ar", self.owner, **options
-        )
+        return conversation.reply(self.project, uuid4(), text, "ar", self.owner)
 
     def stale_draft(self):
-        self.turn = self.say("اكتب لي مسودة دليل", provider="dl")
+        self.turn = self.say("اكتب لي مسودة دليل")
         self.say("تذكر النظام Ubuntu")
         brief = self.turn.brief
         services.review(brief.pk, brief.drafts.first().pk, "refresh", self.owner)
         self.generate.reset_mock()
-        self.generate.return_value = "Second AI draft"
+        self.text = "Second AI draft"
         return brief
 
-    def test_refresh_uses_local_model_and_current_notes(self):
+    def test_refresh_uses_current_notes_and_the_draft_model(self):
         brief = self.stale_draft()
         self.assertTrue(services.step())
         args, options = self.generate.call_args
@@ -49,14 +52,15 @@ class RedraftTests(TestCase):
 
     def test_model_failure_keeps_previous_draft_and_can_be_retried(self):
         brief = self.stale_draft()
-        self.generate.side_effect = inference.InferenceError("model")
-        with self.assertLogs("desk.services", level="ERROR"):
+        self.generate.side_effect = inference.InferenceError("rate_limited")
+        with self.assertLogs("desk.services", level="ERROR") as logs:
             services.step()
+        self.assertIn("rate_limited", logs.output[0])
         brief.refresh_from_db()
         self.assertEqual(brief.state, Brief.State.FAILED)
         draft = brief.drafts.get()
         self.assertFalse(services.step())
-        self.generate.side_effect = None
+        self.generate.side_effect = self.write
         services.review(brief.pk, draft.pk, "refresh", self.owner)
         services.step()
         self.assertEqual(brief.drafts.first().body, "Second AI draft")
@@ -68,7 +72,7 @@ class RedraftTests(TestCase):
             services.update_memory(
                 self.project.pk, self.owner, body="جديدة", source="اختبار"
             )
-            return "Outdated"
+            return self.write(*args, **kwargs)
 
         self.generate.side_effect = learn
         self.assertTrue(services.step())
@@ -76,13 +80,13 @@ class RedraftTests(TestCase):
 
         def pause(*args, **kwargs):
             services.set_paused(True, self.owner)
-            return "Paused"
+            return self.write(*args, **kwargs)
 
         self.generate.side_effect = pause
         self.assertFalse(services.step())
         self.assertEqual(brief.drafts.count(), 1)
         services.set_paused(False, self.owner)
-        self.generate.side_effect = None
+        self.generate.side_effect = self.write
         services.step()
         draft = brief.drafts.first()
         self.assertEqual(draft.body, "Second AI draft")

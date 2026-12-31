@@ -8,4 +8,4 @@ COPY nasaq ./nasaq
 COPY desk ./desk
 RUN BUILD_STATIC=1 python manage.py collectstatic --noinput
 USER 10001:10001
-CMD ["gunicorn", "nasaq.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "3", "--no-control-socket"]
+CMD ["gunicorn", "nasaq.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "8", "--no-control-socket"]

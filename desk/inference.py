@@ -1,36 +1,31 @@
 """Text generation with bounded context and local speech recognition."""
 
 import json
-import re
+from dataclasses import dataclass, replace
 from functools import lru_cache
-from pathlib import Path
 from threading import Lock
 
-import requests
+from . import gateway, providers
+from .adapters import ProviderError
+from .models import Purpose
+from .vault import VaultError
 
-BRAIN = "http://brain:8080"
-DL_URL = "https://api.dl.new/v1/chat/completions"
-DL_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+# Only these mean that another model may succeed. A bad key or a refusal must be seen.
+TRY_FALLBACK = frozenset({"timeout", "unavailable", "rate_limited"})
 voice_lock = Lock()
-model_lock = Lock()
 
 
 class InferenceError(Exception):
-    pass
+    """The message is a code that is safe to show and log."""
 
 
-def ready():
-    try:
-        return requests.get(BRAIN + "/health", timeout=(0.5, 1)).ok
-    except requests.RequestException:
-        return False
-
-
-def dl_key():
-    try:
-        return Path("/run/secrets/dl_key").read_text(encoding="ascii").strip()
-    except (OSError, UnicodeError):
-        return ""
+@dataclass(frozen=True)
+class Answer:
+    text: str
+    source: str
+    on_device: bool = False
+    fallback: bool = False
+    facts: tuple = ()  # The notes that the model received.
 
 
 def messages(
@@ -40,10 +35,11 @@ def messages(
     draft,
     facts,
     *,
-    cloud=False,
-    share_notes=False,
+    on_device=True,
+    share_notes=True,
     before=None,
 ):
+    """Build the system text and messages that one provider is allowed to see."""
     locale = "Egyptian Arabic" if language == "ar" else "English"
     role = (
         "You are Nasaq, an AI digital human. Speak directly to the user in "
@@ -63,27 +59,21 @@ def messages(
         )
     else:
         role += "Reply in one to three short spoken sentences, without markdown. Ask a question only if useful."
-    notes = [fact.body[:220] for fact in facts] if not cloud or share_notes else []
-    result = [
-        {
-            "role": "system",
-            "content": role
-            + "\nProject notes: "
-            + json.dumps(notes, ensure_ascii=False),
-        }
-    ]
+    notes = [fact.body[:220] for fact in facts] if share_notes else []
+    system = role + "\nProject notes: " + json.dumps(notes, ensure_ascii=False)
+    result = []
     # Retiring a fact invalidates the history that might contain its previous text.
     recent = project.turns.filter(
         memory_version__gte=project.context_version, kind__in=["chat", "draft"]
     )
     if before is not None:
         recent = recent.filter(pk__lt=before)
-    if cloud:
-        # Never replay pre-upgrade chat, fallback turns or previously shared
-        # note context after the owner turns off sharing.
-        recent = recent.filter(provider="dl")
-        if not share_notes:
-            recent = recent.filter(shared_notes=False)
+    if not on_device:
+        # What a local model answered stays on this device.
+        recent = recent.filter(on_device=False)
+    if not share_notes:
+        # A reply written with notes can repeat them.
+        recent = recent.filter(shared_notes=False)
     for turn in reversed(list(recent[:4])):
         result.extend(
             [
@@ -93,89 +83,65 @@ def messages(
         )
     result.append({"role": "user", "content": prompt})
     # Keep UTF-8-heavy inputs small even when the user switches scripts.
-    while len(result) > 2 and sum(len(x["content"].encode()) for x in result) > 5600:
-        del result[1:3]
-    return result
+    while (
+        len(result) > 1
+        and len(system.encode()) + sum(len(x["content"].encode()) for x in result)
+        > 5600
+    ):
+        del result[:2]
+    return system, result
 
 
-def generate(
-    project,
-    prompt,
-    language,
-    draft,
-    facts,
-    *,
-    cloud=False,
-    share_notes=False,
-    before=None,
-):
-    payload = {
-        "messages": messages(
-            project,
-            prompt,
-            language,
-            draft,
-            facts,
-            cloud=cloud,
-            share_notes=share_notes,
-            before=before,
-        ),
-        "temperature": 0.45,
-        "max_tokens": 270 if draft else 150,
-    }
-    if cloud:
-        key = dl_key()
-        if not key:
-            raise InferenceError("unconfigured")
-        url = DL_URL
-        headers = {"Authorization": f"Bearer {key}"}
-        payload.update(
-            model=DL_MODEL,
-            thinking={"type": "disabled"},
-            max_tokens=480 if draft else 240,
-        )
-    else:
-        url = BRAIN + "/v1/chat/completions"
-        headers = {}
-        payload["chat_template_kwargs"] = {"enable_thinking": False}
-    if not model_lock.acquire(blocking=False):
-        raise InferenceError("busy")
+def _ask(entry, purpose, project, prompt, language, draft, facts, before):
+    """Make one attempt with only the context that this provider may see."""
+    provider = entry.provider
+    on_device = providers.on_device(provider)
+    system, turns = messages(
+        project,
+        prompt,
+        language,
+        draft,
+        facts,
+        on_device=on_device,
+        share_notes=provider.share_notes,
+        before=before,
+    )
     try:
-        response = requests.post(
-            url,
-            headers=headers,
-            json=payload,
-            timeout=(4, 32) if cloud else (2, 85),
-            allow_redirects=False,
-        )
-        if cloud and (
-            response.status_code in (401, 402, 408, 429) or response.status_code >= 500
-        ):
-            raise InferenceError("unavailable")
-        response.raise_for_status()
-        if response.is_redirect:
-            raise InferenceError("model")
-        choice = response.json()["choices"][0]
-        content = re.sub(
-            r"<think>.*?</think>", "", choice["message"]["content"], flags=re.S
-        ).strip()
-        if not content or "<think>" in content or len(content) > 5000:
-            raise InferenceError("incomplete")
-        if choice["finish_reason"] != "stop":
-            raise InferenceError("incomplete")
-        return content
-    except (requests.Timeout, requests.ConnectionError) as exc:
-        raise InferenceError("unavailable" if cloud else "model") from exc
-    except (
-        requests.RequestException,
-        TypeError,
-        ValueError,
-        KeyError,
-        IndexError,
-    ) as exc:
-        raise InferenceError("model") from exc
-    finally:
-        model_lock.release()
+        reply = gateway.generate(entry, purpose, system, turns)
+    except ProviderError as exc:
+        raise InferenceError(exc.code) from exc
+    except VaultError as exc:
+        raise InferenceError("vault") from exc
+    if len(reply.text) > 5000:
+        raise InferenceError("incomplete")
+    return Answer(
+        reply.text,
+        entry.title,
+        on_device,
+        facts=tuple(facts) if provider.share_notes else (),
+    )
+
+
+def generate(project, prompt, language, draft, facts, *, entry=None, before=None):
+    """Answer with `entry`, or with the owner's route and its optional fallback."""
+    purpose = Purpose.DRAFT if draft else Purpose.CHAT
+    spare = None
+    if entry is None:
+        route = providers.routes().get(purpose)
+        if not route:
+            raise InferenceError("unrouted")
+        entry = route.primary
+        if route.fallback and providers.usable(route.fallback):
+            spare = route.fallback
+    if not providers.usable(entry):
+        raise InferenceError("disabled")
+    try:
+        return _ask(entry, purpose, project, prompt, language, draft, facts, before)
+    except InferenceError as exc:
+        if spare is None or str(exc) not in TRY_FALLBACK:
+            raise
+    answer = _ask(spare, purpose, project, prompt, language, draft, facts, before)
+    return replace(answer, fallback=True)
 
 
 @lru_cache(maxsize=1)

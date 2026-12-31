@@ -14,7 +14,7 @@
       {% else %}<p>ستظهر المسودة هنا تلقائيًا بعد تجهيزها.</p>{% endif %}
       <a href="{% url 'detail' brief.pk %}">تحديث الحالة</a>
     {% elif brief.state == 'failed' %}
-      <h2>تعذّر إعداد المسودة</h2><p>راجع سجل العامل قبل إعادة المحاولة.</p>
+      <h2>تعذّر إعداد المسودة</h2><p>راجع موديل المسودات في <a href="{% url 'portal' %}">البروفايدرز</a>، ثم أعد المحاولة.</p>
       {% include "refresh.html" %}
     {% else %}
       <div class="line"><h2>المسودة · نسخة {{ draft.pk }}</h2><small>ذاكرة {{ draft.memory_version }}</small></div>
