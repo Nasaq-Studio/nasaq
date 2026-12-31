@@ -3,11 +3,17 @@
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 from .secrets import secret
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 BUILDING = os.getenv("BUILD_STATIC") == "1"
 TESTING = os.getenv("TEST_DB") == "1"
+# A missing value means production, so forgetting it never enables subscriptions.
+ENVIRONMENT = os.getenv("NASAQ_ENV") or "production"
+if ENVIRONMENT not in ("development", "production"):
+    raise ImproperlyConfigured("NASAQ_ENV must be development or production.")
 
 
 SECRET_KEY = "build-only" if BUILDING else secret("django_key")
