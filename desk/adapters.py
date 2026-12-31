@@ -45,6 +45,7 @@ class Reply:
     input_tokens: int | None = None
     output_tokens: int | None = None
     request_id: str = ""
+    call_id: int | None = None  # Our own usage record, added by the gateway.
 
 
 class ProviderError(Exception):

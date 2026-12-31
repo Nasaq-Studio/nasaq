@@ -1,10 +1,10 @@
 """The owner's agents, and who may work together. Agents only write text."""
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from . import gateway, providers
 from .errors import Conflict
-from .models import Agent, Event, Orchestrator
+from .models import Agent, Event, Orchestrator, Run, Step
 
 RULES = (
     "You are one member of a small team that works for one owner. Do only the task "
@@ -20,11 +20,25 @@ def system_text(agent):
 
 
 def orchestrator():
-    return Orchestrator.objects.select_related("primary__provider").get(pk=1)
+    rows = Orchestrator.objects.select_related("primary__provider")
+    return rows.filter(pk=1).first() or Orchestrator()  # Disabled without a row.
 
 
 def agents():
     return Agent.objects.select_related("primary__provider", "fallback__provider")
+
+
+def access_problem(on_device, notes_allowed, provider):
+    """Say why a provider must not read text written with this access."""
+    if on_device and not providers.on_device(provider):
+        return "الـ Orchestrator محلي، فلا يخرج كلامه من الجهاز إلى بروفايدر خارجي."
+    if providers.on_device(provider) and not on_device:
+        return "الموديل محلي، فلا تخرج ردوده من الجهاز إلى Orchestrator خارجي."
+    if notes_allowed and not provider.share_notes:
+        return (
+            "الـ Orchestrator يرى ملاحظات المشاريع، وهذا البروفايدر غير مسموح له بها."
+        )
+    return ""
 
 
 def barrier(lead, member):
@@ -33,15 +47,7 @@ def barrier(lead, member):
     One model's reply becomes another's input, so everyone in a request needs the
     same access as the orchestrator. If it may not see notes, nobody receives them.
     """
-    if providers.on_device(lead) and not providers.on_device(member):
-        return "الـ Orchestrator محلي، فلا يخرج كلامه من الجهاز إلى بروفايدر خارجي."
-    if providers.on_device(member) and not providers.on_device(lead):
-        return "الموديل محلي، فلا تخرج ردوده من الجهاز إلى Orchestrator خارجي."
-    if lead.share_notes and not member.share_notes:
-        return (
-            "الـ Orchestrator يرى ملاحظات المشاريع، وهذا البروفايدر غير مسموح له بها."
-        )
-    return ""
+    return access_problem(providers.on_device(lead), lead.share_notes, member)
 
 
 def model_problem(entry):
@@ -59,6 +65,31 @@ def unavailable(agent, lead):
     if lead.primary is None:
         return ""
     return barrier(lead.primary.provider, agent.primary.provider)
+
+
+def available(lead):
+    """The agents that the orchestrator can use now."""
+    return [row for row in agents() if row.enabled and not unavailable(row, lead)]
+
+
+def new_run(brief, project, lead):
+    """Record a run with the orchestrator's current access and limits."""
+    provider = lead.primary.provider
+    try:
+        with transaction.atomic():
+            run = Run.objects.create(
+                project=project,
+                brief=brief,
+                memory_version=project.memory_version,
+                max_steps=lead.max_steps,
+                max_cost=lead.max_cost,
+                on_device=providers.on_device(provider),
+                notes_allowed=provider.share_notes,
+            )
+    except IntegrityError:
+        raise Conflict("يعمل الفريق على طلب آخر في هذا المشروع.") from None
+    run.steps.create(position=0, kind=Step.Kind.PLAN)
+    return run
 
 
 def fallback_problem(agent, lead):
@@ -116,9 +147,14 @@ def set_enabled(pk, actor, enabled):
 
 
 @transaction.atomic
-def save_orchestrator(actor, *, primary, max_steps, max_cost):
+def save_orchestrator(actor, *, primary, max_steps, max_cost, enabled=False):
     lead = Orchestrator.objects.select_for_update().get(pk=1)
     _check_choice(primary, lead.primary_id)
+    if enabled and not lead.enabled and (reason := model_problem(primary)):
+        raise Conflict(reason)
+    if enabled and not primary:
+        raise Conflict("عطّل الـ Orchestrator قبل إزالة موديله.")
+    lead.enabled = enabled
     lead.primary, lead.max_steps, lead.max_cost = primary, max_steps, max_cost
     lead.save()
     Event.objects.create(

@@ -1,18 +1,16 @@
-from datetime import timedelta
-
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import identity, services
+from . import delegation, identity, services, usage
+from .errors import describe
 from .forms import BriefForm, FactForm, ProjectForm, ReviewForm
-from .models import Brief, Event, Project, Runtime
+from .models import Brief, Event, Project, Run, Runtime
 
 
 @login_not_required
@@ -24,10 +22,7 @@ def health(request):
 
 def page(request, template, **context):
     runtime = Runtime.objects.get(pk=1)
-    context["online"] = (
-        runtime.heartbeat
-        and runtime.heartbeat >= timezone.now() - timedelta(seconds=45)
-    )
+    context["online"] = services.worker_online()
     context.update(runtime=runtime, identity=identity)
     return render(request, template, context)
 
@@ -126,6 +121,14 @@ def detail(request, pk):
     brief = get_object_or_404(Brief.objects.select_related("project"), pk=pk)
     drafts = list(brief.drafts.prefetch_related("evidence"))
     latest = drafts[0] if drafts else None
+    run = brief.runs.first()
+    steps = list(run.steps.select_related("agent__primary__provider")) if run else []
+    for step in steps:
+        step.problem = step.error and describe(
+            step.error,
+            step.agent and step.agent.primary and step.agent.primary.provider,
+        )
+    working = bool(run and run.state == Run.State.ACTIVE)
     return page(
         request,
         "detail.html",
@@ -134,6 +137,10 @@ def detail(request, pk):
         older=drafts[1:],
         stale=latest and services.is_stale(latest, brief.project),
         events=brief.events.select_related("actor"),
+        run=run,
+        steps=steps,
+        working=working,
+        run_cost=usage.run_cost(run) if run else 0,
     )
 
 
@@ -151,6 +158,21 @@ def decide(request, pk):
         )
     messages.success(request, "سُجّل القرار محليًا. لم تُرسل أي رسالة.")
     return redirect("detail", pk=pk)
+
+
+@require_POST
+def team_control(request, pk):
+    run = get_object_or_404(Run, pk=pk)
+    action = {"cancel": delegation.cancel, "continue": delegation.resume}.get(
+        request.POST.get("action")
+    )
+    if action is None:
+        return HttpResponseBadRequest()
+    try:
+        action(run.pk, request.user)
+    except services.Conflict as exc:
+        messages.error(request, str(exc))
+    return redirect("detail", pk=run.brief_id)
 
 
 @require_POST

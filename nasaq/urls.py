@@ -16,6 +16,7 @@ urlpatterns = [
     path("new/", views.new, name="new"),
     path("requests/<int:pk>/", views.detail, name="detail"),
     path("requests/<int:pk>/review/", views.decide, name="decide"),
+    path("requests/run/<int:pk>/", views.team_control, name="team-control"),
     path("projects/", views.projects, name="projects"),
     path("projects/<int:pk>/", views.memory, name="memory"),
     path("projects/<int:pk>/retire/<int:fact_id>/", views.retire, name="retire"),

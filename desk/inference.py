@@ -64,7 +64,7 @@ def messages(
     result = []
     # Retiring a fact invalidates the history that might contain its previous text.
     recent = project.turns.filter(
-        memory_version__gte=project.context_version, kind__in=["chat", "draft"]
+        memory_version__gte=project.context_version, kind__in=["chat", "draft", "team"]
     )
     if before is not None:
         recent = recent.filter(pk__lt=before)

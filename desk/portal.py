@@ -20,6 +20,7 @@ from django.views.decorators.http import require_GET, require_http_methods
 
 from . import gateway, providers, services, team, usage
 from .adapters import ProviderError
+from .errors import ERRORS, describe
 from .forms import (
     AgentForm,
     ConfirmForm,
@@ -42,38 +43,11 @@ SUBMIT_FOR = 1200  # Time to finish a form that was opened in time.
 MAX_FAILURES = 5
 LOCKED_FOR = 300
 READY = (Provider.Kind.ANTHROPIC, Provider.Kind.OPENAI_COMPATIBLE)
-ERRORS = {
-    "auth": "رفض البروفايدر المفتاح أو صلاحياته.",
-    "quota": "رصيد الحساب لدى البروفايدر لا يكفي.",
-    "rate_limited": "طلبات كثيرة على الحساب. انتظر قليلًا ثم أعد المحاولة.",
-    "timeout": "لم يرد البروفايدر في الوقت المحدد.",
-    "unavailable": "تعذّر الوصول إلى البروفايدر. راجع العنوان وحالة الخدمة.",
-    "invalid_request": "رفض البروفايدر الطلب. راجع اسم الموديل والعنوان.",
-    "refused": "رفض الموديل الرد على رسالة الاختبار.",
-    "incomplete": "رد البروفايدر غير مفهوم. راجع العنوان ونوع البروفايدر.",
-    "spend_cap": "قد تتجاوز تكلفة النداء حد الصرف الشهري، فلم نرسله. "
-    "راجع الاستهلاك أو ارفع الحد.",
-    "unpriced": "أضف سعر الإدخال والإخراج أولًا. الإنتاج لا يرسل نداء دون سعر.",
-    "bridge": "خدمة الاشتراكات لا تعمل على جهازك. شغّلها بالأمر "
-    ".\\start.ps1 -Subscriptions",
-    "not_installed": "برنامج الاشتراك غير مثبت على جهازك أو تعذّر العثور عليه.",
-    "tool_use": "حاول الموديل استخدام أداة، فرفضنا الرد. الأدوات ممنوعة هنا.",
-    "busy": "الاشتراك يجهز ردًا آخر الآن. أعد المحاولة بعد قليل.",
-}
-
-
-SUBSCRIPTION_AUTH = "سجّل الدخول من جديد في برنامج الاشتراك على جهازك، ثم أعد المحاولة."
 
 
 def kinds():
     """Kinds the owner can add here. Subscriptions exist only in development."""
     return READY if providers.in_production() else (*READY, *Provider.SUBSCRIPTIONS)
-
-
-def describe(code, provider):
-    if code == "auth" and provider.is_subscription:
-        return SUBSCRIPTION_AUTH
-    return ERRORS.get(code, "")
 
 
 def confirmed(view):
@@ -379,6 +353,7 @@ def team_page(request):
         "team.html",
         lead=lead,
         lead_problem=team.model_problem(lead.primary),
+        ready=bool(team.available(lead)),
         rows=rows,
     )
 
@@ -393,6 +368,7 @@ def lead_page(request):
         lead=lead,
         initial={
             "primary": lead.primary_id,
+            "enabled": lead.enabled,
             "max_steps": lead.max_steps,
             "max_cost": to_usd(lead.max_cost),
         },

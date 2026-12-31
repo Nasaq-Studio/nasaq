@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load usd %}
 {% block title %}{{ brief.reference }}{% endblock %}
 {% block head %}{% if brief.state == 'queued' and not runtime.paused and online %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block content %}
@@ -7,7 +8,20 @@
 <p><a href="{% url 'memory' brief.project_id %}">{{ brief.project }}</a> · {{ brief.get_service_display }}</p>
 <div class="columns">
   <section class="panel">
-    {% if brief.state == 'queued' %}
+    {% if brief.state == 'queued' and working %}
+      <h2>الفريق يعمل على الطلب</h2>
+      {% if runtime.paused %}<p>العامل متوقف مؤقتًا. يمكنك استئنافه من مساحة العمل.</p>
+      {% elif not online %}<p>لم تصل نبضة حديثة من العامل. تحقّق من تشغيله.</p>
+      {% else %}<p>تتحدّث الصفحة تلقائيًا، وتظهر المسودة هنا عند اكتمال الخطوات.</p>{% endif %}
+      <form method="post" action="{% url 'team-control' run.pk %}">{% csrf_token %}<button class="secondary danger" name="action" value="cancel">إلغاء قبل الخطوة التالية</button></form>
+    {% elif brief.state == 'failed' and run and run.state != 'done' %}
+      <h2>{% if run.state == 'cancelled' %}أُلغي الطلب{% else %}توقف عمل الفريق{% endif %}</h2>
+      <p>«أكمل» يعيد الخطوات غير المكتملة فقط. «إعداد نسخة جديدة» يبدأ بخطة جديدة.</p>
+      <div class="decisions">
+        <form method="post" action="{% url 'team-control' run.pk %}">{% csrf_token %}<button name="action" value="continue">أكمل</button></form>
+        {% include "refresh.html" %}
+      </div>
+    {% elif brief.state == 'queued' %}
       <h2>الطلب في قائمة الانتظار</h2>
       {% if runtime.paused %}<p>العامل متوقف مؤقتًا. يمكنك استئنافه من مساحة العمل.</p>
       {% elif not online %}<p>لم تصل نبضة حديثة من العامل. تحقّق من تشغيله.</p>
@@ -30,7 +44,7 @@
             <form method="post" action="{% url 'decide' brief.pk %}">
               {% csrf_token %}<input type="hidden" name="draft_id" value="{{ draft.pk }}">
               <label for="edit">نص النسخة الجديدة</label>
-              <textarea rows="10" required maxlength="6000" id="edit" name="text">{{ draft.body }}</textarea>
+              <textarea rows="10" required maxlength="12000" id="edit" name="text">{{ draft.body }}</textarea>
               <button name="action" value="edit">حفظ نسخة جديدة</button>
             </form>
           </details>
@@ -46,6 +60,17 @@
     {% for version in older %}<details><summary>نسخة سابقة · {{ version.pk }}</summary><p class="note">{{ version.disclosure }}</p><div class="text">{{ version.body }}</div></details>{% endfor %}
   </section>
   <aside>
+    {% if run %}<div class="panel"><h2>عمل الفريق</h2>
+      <p>{{ run.get_state_display }} · التكلفة المحسوبة: <bdi>${{ run_cost|usd|default:"0" }}</bdi> من <bdi>${{ run.max_cost|usd }}</bdi></p>
+      {% for step in steps %}<div class="row">
+        <div class="line"><strong>{% if step.agent %}<bdi>{{ step.agent }}</bdi>{% else %}{{ step.get_kind_display }}{% endif %}</strong>
+        <span class="tag {% if step.state == 'done' %}accepted{% elif step.state == 'running' %}review{% elif step.state == 'failed' or step.state == 'lost' %}failed{% endif %}">{{ step.get_state_display }}</span></div>
+        {% if step.source %}<small><bdi>{{ step.source }}</bdi>{% if step.fallback %} · الموديل البديل{% endif %}</small>{% endif %}
+        {% if step.error %}<small class="danger">{{ step.problem|default:step.error }}</small>{% endif %}
+        {% if step.task %}<details><summary>المهمة</summary><div class="text" dir="auto">{{ step.task }}</div></details>{% endif %}
+        {% if step.result and step.agent %}<details><summary>النتيجة</summary><div class="text" dir="auto">{{ step.result }}</div></details>{% endif %}
+      </div>{% endfor %}
+    </div>{% endif %}
     <div class="panel"><h2>نص الطلب</h2><div class="text">{{ brief.body }}</div></div>
     {% if draft %}<div class="panel"><h2>مصادر المسودة</h2>
       {% for fact in draft.evidence.all %}<p>{{ fact.body }}<br><small>{{ fact.source }}{% if not fact.active %} · مستبعدة حاليًا{% endif %}</small></p>

@@ -78,7 +78,7 @@ class Draft(models.Model):
     identity_version = models.CharField(max_length=32)
     disclosure = models.CharField(max_length=240)
     memory_version = models.PositiveIntegerField()
-    body = models.TextField(max_length=6000)
+    body = models.TextField(max_length=12_000)
     evidence = models.ManyToManyField(Fact, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -244,12 +244,13 @@ class Agent(models.Model):
 
 
 class Orchestrator(models.Model):
-    """The one model that will divide requests between agents, and its limits."""
+    """The one model that divides requests between agents, and its limits."""
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1)
     primary = models.ForeignKey(
         ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
     )
+    enabled = models.BooleanField(default=False)
     max_steps = models.PositiveSmallIntegerField(default=3)
     max_cost = models.PositiveBigIntegerField(default=500_000)  # For one request.
 
@@ -257,8 +258,86 @@ class Orchestrator(models.Model):
         constraints = [
             models.CheckConstraint(condition=Q(id=1), name="single_orchestrator"),
             models.CheckConstraint(
+                condition=Q(enabled=False) | Q(primary__isnull=False),
+                name="enabled_orchestrator_has_a_model",
+            ),
+            models.CheckConstraint(
                 condition=Q(max_steps__gte=1, max_steps__lte=6),
                 name="orchestrator_steps_in_range",
+            ),
+        ]
+
+
+class Run(models.Model):
+    """One request divided between agents. Its brief receives the final draft."""
+
+    class State(models.TextChoices):
+        ACTIVE = "active", "يعمل"
+        DONE = "done", "اكتمل"
+        FAILED = "failed", "توقف"
+        CANCELLED = "cancelled", "أُلغي"
+
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="runs")
+    brief = models.ForeignKey(Brief, on_delete=models.PROTECT, related_name="runs")
+    state = models.CharField(max_length=12, choices=State, default=State.ACTIVE)
+    memory_version = models.PositiveIntegerField()
+    # Limits and access of the orchestrator when the run began. Every model that
+    # takes part must have this access, because it reads what the others wrote.
+    max_steps = models.PositiveSmallIntegerField()
+    max_cost = models.PositiveBigIntegerField()
+    on_device = models.BooleanField()
+    notes_allowed = models.BooleanField()
+    started_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project"],
+                condition=Q(state="active"),
+                name="one_active_run_per_project",
+            )
+        ]
+
+
+class Step(models.Model):
+    """One call in a run, or two when the fallback was needed."""
+
+    class Kind(models.TextChoices):
+        PLAN = "plan", "التخطيط"
+        WORK = "work", "مهمة"
+        COMBINE = "combine", "تجميع النتائج"
+
+    class State(models.TextChoices):
+        PENDING = "pending", "في الانتظار"
+        RUNNING = "running", "يعمل الآن"
+        DONE = "done", "اكتمل"
+        FAILED = "failed", "فشل"
+        LOST = "lost", "ضاع الرد"
+
+    run = models.ForeignKey(Run, on_delete=models.CASCADE, related_name="steps")
+    position = models.PositiveSmallIntegerField()
+    kind = models.CharField(max_length=12, choices=Kind)
+    state = models.CharField(max_length=12, choices=State, default=State.PENDING)
+    agent = models.ForeignKey(Agent, null=True, on_delete=models.PROTECT)
+    task = models.TextField(blank=True)
+    uses = models.JSONField(default=list)
+    instructions = models.TextField(blank=True)
+    result = models.TextField(blank=True)
+    source = models.CharField(max_length=200, blank=True)
+    fallback = models.BooleanField(default=False)
+    error = models.CharField(max_length=20, blank=True)
+    started_at = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["position"]
+        constraints = [
+            models.UniqueConstraint(fields=["run", "position"], name="one_step_each"),
+            models.CheckConstraint(
+                condition=Q(kind="work", agent__isnull=False)
+                | (~Q(kind="work") & Q(agent=None)),
+                name="only_work_has_an_agent",
             ),
         ]
 
@@ -281,10 +360,15 @@ class Call(models.Model):
         *Purpose.choices,
         ("test", "اختبار الاتصال"),
         ("agent", "مهمة Agent"),
+        ("plan", "الـ Orchestrator"),
+        ("combine", "تجميع النتائج"),
     ]
 
     model = models.ForeignKey(
         ModelEntry, on_delete=models.PROTECT, related_name="calls"
+    )
+    step = models.ForeignKey(
+        Step, null=True, on_delete=models.PROTECT, related_name="calls"
     )
     purpose = models.CharField(max_length=12, choices=PURPOSES)
     state = models.CharField(max_length=12, choices=State, default=State.RESERVED)
@@ -328,6 +412,9 @@ class Event(models.Model):
         AGENT_CHANGED = "agent_changed", "تعديل Agent"
         AGENT_ON = "agent_on", "تفعيل Agent"
         AGENT_OFF = "agent_off", "تعطيل Agent"
+        DELEGATED = "delegated", "توزيع الطلب على الفريق"
+        CONTINUED = "continued", "استكمال عمل الفريق"
+        CANCELLED = "cancelled", "إلغاء عمل الفريق"
         ORCHESTRATOR_CHANGED = "orchestrator_changed", "تعديل الـ Orchestrator"
 
     kind = models.CharField(max_length=20, choices=Kind)

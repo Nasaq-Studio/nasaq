@@ -39,7 +39,7 @@ class ReviewForm(forms.Form):
     action = forms.ChoiceField(
         choices=[(v, v) for v in ("edit", "accept", "reject", "refresh")]
     )
-    text = forms.CharField(required=False, max_length=6000)
+    text = forms.CharField(required=False, max_length=12_000)
 
 
 MICRO = 1_000_000
@@ -240,6 +240,11 @@ class TaskForm(forms.Form):
 class OrchestratorForm(forms.Form):
     primary = ModelChoice(
         None, label="الموديل", empty_label="دون موديل", required=False
+    )
+    enabled = forms.BooleanField(
+        label="يستقبل رسائل الشات",
+        required=False,
+        help_text="عند التعطيل يعود الشات إلى موديل المحادثة، ويتوقف أي عمل جارٍ للفريق.",
     )
     max_steps = forms.IntegerField(
         label="أقصى عدد خطوات للطلب", min_value=1, max_value=6

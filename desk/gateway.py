@@ -1,6 +1,7 @@
 """Connect a stored provider to its adapter. Never hold a transaction here."""
 
 import re
+from dataclasses import replace
 from threading import BoundedSemaphore, Lock
 from time import monotonic
 
@@ -55,13 +56,15 @@ def _slot(provider):
         )
 
 
-def _timeout(provider):
+def _timeout(provider, background=False):
     if provider.is_subscription:
         return 110  # Starts a program for every message. The bridge allows 120.
+    if background:
+        return 180  # Nobody is waiting on a page, and the text can be long.
     return 90 if providers.on_device(provider) else 60
 
 
-def _send(entry, purpose, request):
+def _send(entry, purpose, request, **limits):
     """Make one attempt within the spending limit and record what it used."""
     provider = entry.provider
     adapter = adapter_for(provider)
@@ -69,7 +72,7 @@ def _send(entry, purpose, request):
     if not slot.acquire(blocking=False):
         raise ProviderError("busy")
     try:
-        call = usage.reserve(entry, purpose, request)
+        call = usage.reserve(entry, purpose, request, **limits)
         started = monotonic()
         try:
             reply = adapter.generate(request)
@@ -82,12 +85,12 @@ def _send(entry, purpose, request):
             usage.settle(call, started, None, lost)
             raise
         usage.settle(call, started, reply)
-        return reply
+        return replace(reply, call_id=call.pk)
     finally:
         slot.release()
 
 
-def generate(entry, purpose, system, messages):
+def generate(entry, purpose, system, messages, *, background=False, **limits):
     """One attempt with one model. The caller decides about a fallback."""
     return _send(
         entry,
@@ -97,8 +100,9 @@ def generate(entry, purpose, system, messages):
             messages=messages,
             model=entry.identifier,
             max_output_tokens=entry.max_output,
-            timeout=_timeout(entry.provider),
+            timeout=_timeout(entry.provider, background),
         ),
+        **limits,
     )
 
 

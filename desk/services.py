@@ -6,9 +6,9 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from . import agent, identity, inference
+from . import agent, identity, inference, team
 from .errors import Conflict
-from .models import Brief, Draft, Event, Fact, Project, Runtime
+from .models import Brief, Draft, Event, Fact, Project, Run, Runtime, Step
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +122,7 @@ def _next_brief():
     brief = (
         Brief.objects.select_for_update(skip_locked=True)
         .filter(state=Brief.State.QUEUED)
+        .exclude(runs__state=Run.State.ACTIVE)  # The team is working on it.
         .order_by("pk")
         .first()
     )
@@ -176,6 +177,16 @@ def step():
     return _save_model_draft(brief, project, answer, error)
 
 
+def worker_online():
+    """One team step can take longer than the usual time between heartbeats."""
+    now = timezone.now()
+    beat = Runtime.objects.get(pk=1).heartbeat
+    if beat and beat > now - timedelta(seconds=45):
+        return True
+    recent = now - timedelta(minutes=5)
+    return Step.objects.filter(state=Step.State.RUNNING, started_at__gt=recent).exists()
+
+
 def is_stale(draft, project):
     return (
         draft.memory_version != project.memory_version
@@ -193,6 +204,9 @@ def review(brief_id, draft_id, action, actor, text=""):
     if draft_id != (draft.pk if draft else None):
         raise Conflict("هذه النسخة قديمة. افتح المسودة الحالية.")
     if action == "refresh":
+        lead = team.orchestrator()
+        if lead.enabled and brief.runs.exists():
+            team.new_run(brief, project, lead)  # Plan again with the current notes.
         brief.state = Brief.State.QUEUED
         kind = Event.Kind.REFRESH
     elif brief.state != Brief.State.REVIEW or not draft:
@@ -203,8 +217,8 @@ def review(brief_id, draft_id, action, actor, text=""):
     elif is_stale(draft, project):
         raise Conflict("تغيّرت الذاكرة أو الهوية. أعد إعداد المسودة قبل اعتمادها.")
     elif action == "edit":
-        if not text.strip() or len(text) > 6000:
-            raise Conflict("أدخل نصًا صالحًا حتى 6000 حرف.")
+        if not text.strip() or len(text) > 12_000:
+            raise Conflict("أدخل نصًا صالحًا حتى 12000 حرف.")
         record_draft(brief, project, text.strip(), draft.evidence.all(), actor=actor)
         return
     elif action == "accept":

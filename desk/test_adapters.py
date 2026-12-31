@@ -15,6 +15,7 @@ from .adapters import (
     AnthropicAdapter,
     OpenAICompatibleAdapter,
     ProviderError,
+    Reply,
     Request,
 )
 from .errors import Conflict
@@ -391,6 +392,7 @@ class ConnectionCheckTests(TestCase):
 
             def replace(*args):
                 providers.set_key(entry.provider_id, self.owner, KEY + "new")
+                return Reply("OK", "m1", 1, 1)
 
             with patch.object(OpenAICompatibleAdapter, "generate", side_effect=replace):
                 gateway.check_connection(entry)
