@@ -45,7 +45,26 @@ ERRORS = {
     "invalid_request": "رفض البروفايدر الطلب. راجع اسم الموديل والعنوان.",
     "refused": "رفض الموديل الرد على رسالة الاختبار.",
     "incomplete": "رد البروفايدر غير مفهوم. راجع العنوان ونوع البروفايدر.",
+    "bridge": "خدمة الاشتراكات لا تعمل على جهازك. شغّلها بالأمر "
+    ".\\start.ps1 -Subscriptions",
+    "not_installed": "برنامج الاشتراك غير مثبت على جهازك أو تعذّر العثور عليه.",
+    "tool_use": "حاول الموديل استخدام أداة، فرفضنا الرد. الأدوات ممنوعة هنا.",
+    "busy": "الاشتراك يجهز ردًا آخر الآن. أعد المحاولة بعد قليل.",
 }
+
+
+SUBSCRIPTION_AUTH = "سجّل الدخول من جديد في برنامج الاشتراك على جهازك، ثم أعد المحاولة."
+
+
+def kinds():
+    """Kinds the owner can add here. Subscriptions exist only in development."""
+    return READY if providers.in_production() else (*READY, *Provider.SUBSCRIPTIONS)
+
+
+def describe(code, provider):
+    if code == "auth" and provider.is_subscription:
+        return SUBSCRIPTION_AUTH
+    return ERRORS.get(code, "")
 
 
 def confirmed(view):
@@ -101,7 +120,7 @@ def portal_page(request, template, **context):
 def index(request):
     rows = list(Provider.objects.prefetch_related("models"))
     for row in rows:
-        row.problem = ERRORS.get(row.test_error, "")
+        row.problem = describe(row.test_error, row)
         row.active_models = sum(entry.enabled for entry in row.models.all())
     chosen = providers.routes()
     uses = [
@@ -153,7 +172,7 @@ def routes(request):
 @require_http_methods(["GET", "POST"])
 def create(request):
     kind = request.GET.get("kind", "")
-    if kind not in READY:
+    if kind not in kinds():
         return portal_page(request, "provider_kind.html")
     form = NewProviderForm(request.POST or None, kind=kind)
     if request.method == "POST" and form.is_valid():
@@ -191,6 +210,7 @@ def provider(request, pk):
         "settings": ProviderForm(
             request.POST if action == "settings" else None,
             custom_url=custom_url,
+            subscription=row.is_subscription,
             initial={
                 "name": row.name,
                 "base_url": row.base_url,
@@ -255,7 +275,7 @@ def provider(request, pk):
         names=names,
         blocked=providers.blocked_reason(row),
         missing_key=providers.missing_key(row),
-        problem=ERRORS.get(row.test_error, ""),
+        problem=describe(row.test_error, row),
         models=row.models.all(),
     )
 
@@ -267,6 +287,7 @@ def model(request, pk):
     action = request.POST.get("action", "") if request.method == "POST" else ""
     form = ModelForm(
         request.POST if action == "save" else None,
+        subscription=entry.provider.is_subscription,
         initial={
             "label": entry.label,
             "input_price": to_usd(entry.input_price),
@@ -282,7 +303,9 @@ def model(request, pk):
             messages.error(request, problem(exc))
         else:
             if error:
-                messages.error(request, ERRORS.get(error, "فشل الاختبار."))
+                messages.error(
+                    request, describe(error, entry.provider) or "فشل الاختبار."
+                )
             else:
                 messages.success(request, "نجح الاتصال ورد الموديل.")
         return redirect("provider-model", pk=pk)

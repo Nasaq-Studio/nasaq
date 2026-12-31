@@ -14,6 +14,7 @@ for key in (
     "owner_password",
     "test_password",
     "provider_key",
+    "bridge_token",
 ):
     path = root / key
     if path.exists() and (not path.is_file() or not path.stat().st_size):

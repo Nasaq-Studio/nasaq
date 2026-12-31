@@ -14,7 +14,8 @@ TESTING = os.getenv("TEST_DB") == "1"
 ENVIRONMENT = os.getenv("NASAQ_ENV") or "production"
 if ENVIRONMENT not in ("development", "production"):
     raise ImproperlyConfigured("NASAQ_ENV must be development or production.")
-
+# The development compose file sets this. Production has no route to subscriptions.
+BRIDGE_URL = os.getenv("NASAQ_BRIDGE", "") if ENVIRONMENT == "development" else ""
 
 SECRET_KEY = "build-only" if BUILDING else secret("django_key")
 DEBUG = False

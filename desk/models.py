@@ -151,6 +151,10 @@ class Provider(models.Model):
     def __str__(self):
         return self.name
 
+    @property
+    def is_subscription(self):
+        return self.kind in self.SUBSCRIPTIONS
+
 
 class ModelEntry(models.Model):
     provider = models.ForeignKey(

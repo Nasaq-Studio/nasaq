@@ -30,7 +30,7 @@ The character blinks and uses approximate speech movements driven by text and br
 
 No model is built in. Open **Manage AI models** in Activity, or [`/admin/`](http://127.0.0.1:18080/admin/):
 
-1. Add Anthropic or any OpenAI-compatible service with its API key.
+1. Add Anthropic or any OpenAI-compatible service with its API key. In development you can use your [own subscription](#subscriptions-in-development) instead.
 2. Add a model, test it, then enable both the model and the provider.
 3. Under **الموديل المستخدم**, choose the model for chat, the model for drafts and an optional fallback for each.
 
@@ -44,6 +44,24 @@ Changes apply to the next message, without a restart. The selector above the cha
 - Refreshing a studio draft sends its request to the current draft model.
 
 The fallback runs once, when the main model times out, cannot be reached or is rate limited. It does not run after a rejected key, an empty balance or a refusal, so those problems stay visible. The first request may still have reached and been billed by the main provider. A model picked in the studio has no fallback.
+
+### Subscriptions in development
+
+On this Windows computer, Nasaq can answer through the Claude Code and Codex programs you are already signed in to. Run:
+
+```powershell
+.\start.ps1 -Subscriptions
+```
+
+Then add **اشتراك Claude** or **اشتراك ChatGPT** in the portal. It needs no key.
+
+- `ops/bridge.py` runs on the host, listens only on `127.0.0.1:18081` and requires a secret token. The containers never receive your sign-in, and the service never reads the sign-in files.
+- Each message starts the official program in an empty temporary folder with its tools, plugins and personal settings turned off. API keys in your environment are not passed on. If the program still reports a tool call, it is ended and its answer is rejected.
+- One message runs at a time, for up to 110 seconds. Messages count toward the same plan limits as your own work. Codex adds roughly 7,000 input tokens to each one.
+- The service stops when you sign out or restart Windows. Run the command again, or use `python ops/bridge.py status` and `python ops/bridge.py stop`. Its log, `.local/bridge.log`, holds times and result codes, never text.
+- This is for the owner's own use while developing. Production refuses to start with a subscription enabled, so use API keys there or as soon as anyone else uses the app.
+
+Tested with Claude Code 2.1.358 and Codex 0.180.0. An update can change their options or output. If answers start failing, test the model in the portal.
 
 ### Optional local model
 
@@ -107,7 +125,7 @@ docker compose stop
 
 ### البروفايدرز والبيئة
 
-من صفحة «البروفايدرز» على `/admin/` تضيف Anthropic أو أي خدمة متوافقة مع OpenAI، وتحفظ مفتاحها، وتجلب موديلاتها وتختبرها وتضبط أسعارها، ثم تفعّلها أو تعطّلها. ومن «الموديل المستخدم» تختار موديل المحادثة وموديل المسودات والبديل لكل منهما. يسري الاختيار من الرسالة التالية.
+من صفحة «البروفايدرز» على `/admin/` تضيف Anthropic أو أي خدمة متوافقة مع OpenAI، أو اشتراكك في Claude أو ChatGPT أثناء التطوير، وتحفظ المفتاح إن لزم، وتجلب موديلاتها وتختبرها وتضبط أسعارها، ثم تفعّلها أو تعطّلها. ومن «الموديل المستخدم» تختار موديل المحادثة وموديل المسودات والبديل لكل منهما. يسري الاختيار من الرسالة التالية.
 
 - تطلب شاشات الإضافة والتعديل الباسورد من جديد كل 10 دقائق، ويُقفل التأكيد 5 دقائق بعد 5 محاولات خاطئة.
 - اختبار الموديل نداء حقيقي قد يحاسبك عليه البروفايدر. حد الصرف الشهري يُحفظ ولا يوقف النداءات بعد. يسجل التطبيق رموز كل نداء وتكلفته دون نصه، ولا توجد شاشة لها بعد.
@@ -144,6 +162,7 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 | `desk/portal.py` | شاشات البروفايدرز والموديلات وتأكيد الباسورد |
 | `desk/forms.py` و`desk/views.py` | التحقق من المدخلات ومسارات الويب |
 | `desk/templates/` و`desk/static/` | واجهة عربية بموارد محلية، مع ترخيص خط IBM Plex في `plex-license.txt` |
+| `ops/bridge.py` | تشغيل Claude Code وCodex على الجهاز للرد من الاشتراك، في التطوير فقط |
 | `nasaq/` و`ops/` | الإعدادات وأسرار الخدمات وتهيئة PostgreSQL |
 
 بعد تحديث `requirements.in` أعد توليد ملف الاعتمادات المثبّتة بالبصمات ثم أعد الاختبارات والبناء.

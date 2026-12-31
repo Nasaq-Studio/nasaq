@@ -6,7 +6,7 @@
   <h1><bdi>{{ entry.identifier }}</bdi></h1>
   <section class="panel">
     <h2>اختبار الاتصال</h2>
-    <p>يرسل رسالة قصيرة ثابتة إلى الموديل، وقد يحاسبك البروفايدر عليها بمبلغ بسيط.</p>
+    <p>يرسل رسالة قصيرة ثابتة إلى الموديل، {% if entry.provider.is_subscription %}وتُحسب من حصة اشتراكك.{% else %}وقد يحاسبك البروفايدر عليها بمبلغ بسيط.{% endif %}</p>
     <form method="post">{% csrf_token %}<button class="secondary" name="action" value="test">اختبر الاتصال</button></form>
   </section>
   <section class="panel">

@@ -4,7 +4,9 @@ x-app: &app
   build: .
   restart: unless-stopped
   # This file serves loopback only. A production file must not set development.
-  environment: {NASAQ_ENV: development}
+  environment:
+    NASAQ_ENV: development
+    NASAQ_BRIDGE: http://host.docker.internal:18081
   secrets: [app_password, django_key]
   read_only: true
   tmpfs: [/tmp]
@@ -76,7 +78,7 @@ services:
       db: {condition: service_healthy}
   web:
     <<: *app
-    secrets: [app_password, django_key, provider_key]
+    secrets: [app_password, django_key, provider_key, bridge_token]
     depends_on:
       init: {condition: service_completed_successfully}
     volumes:
@@ -109,7 +111,7 @@ services:
     command: ["python", "manage.py", "work"]
     # Drafts may use an outside provider, so the worker needs internet access.
     networks: [private, front]
-    secrets: [app_password, django_key, provider_key]
+    secrets: [app_password, django_key, provider_key, bridge_token]
   test-db:
     image: postgres:17-alpine
     profiles: [test]
@@ -149,3 +151,4 @@ secrets:
   owner_password: {file: ./.local/owner_password}
   test_password: {file: ./.local/test_password}
   provider_key: {file: ./.local/provider_key}
+  bridge_token: {file: ./.local/bridge_token}

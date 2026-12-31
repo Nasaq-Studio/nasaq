@@ -230,7 +230,8 @@ class PortalTests(TestCase):
     def test_every_adapter_error_has_a_message(self):
         for code in (
             "auth quota rate_limited timeout unavailable "
-            "invalid_request refused incomplete"
+            "invalid_request refused incomplete "
+            "bridge not_installed tool_use busy"
         ).split():
             self.assertIn(code, portal.ERRORS)
 
@@ -288,3 +289,31 @@ class PortalTests(TestCase):
         self.assertEqual(providers.routes()["chat"].primary, two)
         providers.set_enabled(first.pk, self.owner, False)
         self.assertContains(self.client.get(reverse("portal")), "الموديل معطّل")
+
+    def test_subscription_needs_no_key_or_price(self):
+        self.confirm()
+        self.assertContains(self.client.get(reverse("provider-new")), "claude_cli")
+        url = reverse("provider-new") + "?kind=claude_cli"
+        page = self.client.get(url)
+        for name in ("key", "base_url", "monthly_limit"):
+            self.assertNotContains(page, f'name="{name}"')
+        self.client.post(url, {"name": "Mine"})
+        row = Provider.objects.get()
+        entry = providers.save_model(row.pk, self.owner, "opus")
+        page = self.client.get(reverse("provider", args=[row.pk]))
+        self.assertContains(page, "تطوير فقط")
+        self.assertNotContains(page, 'value="remove-key"')
+        page = self.client.get(reverse("provider-model", args=[entry.pk]))
+        self.assertNotContains(page, "input_price")
+        self.post("provider-model", entry.pk, action="save", enabled="on")
+        self.post("provider", row.pk, action="enable")
+        self.assertEqual(providers.usable_models(), [entry])
+        with patch("desk.portal.gateway.check_connection", return_value="auth"):
+            page = self.post("provider-model", entry.pk, action="test")
+        self.assertContains(page, portal.SUBSCRIPTION_AUTH)
+        with override_settings(ENVIRONMENT="production"):
+            self.assertNotContains(
+                self.client.get(reverse("provider-new")), "claude_cli"
+            )
+            self.assertNotContains(self.client.get(url), 'name="name"')
+            self.assertFalse(providers.usable_models())

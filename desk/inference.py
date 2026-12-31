@@ -11,7 +11,7 @@ from .models import Purpose
 from .vault import VaultError
 
 # Only these mean that another model may succeed. A bad key or a refusal must be seen.
-TRY_FALLBACK = frozenset({"timeout", "unavailable", "rate_limited"})
+TRY_FALLBACK = frozenset({"timeout", "unavailable", "rate_limited", "bridge"})
 voice_lock = Lock()
 
 
