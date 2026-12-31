@@ -1,24 +1,19 @@
 """Convert explicit owner requests to local actions; model output is always plain text."""
 
 import re
-from datetime import timedelta
 
 from django.db import transaction
-from django.utils import timezone
 
-from . import commands, inference, services
+from . import commands, delegation, inference, services
 from .models import Brief, Project, Runtime, Turn
 
 
 def activity(project):
     runtime = Runtime.objects.get(pk=1)
-    online = bool(
-        runtime.heartbeat and runtime.heartbeat > timezone.now() - timedelta(seconds=45)
-    )
     latest = project.briefs.first()
     return {
         "paused": runtime.paused,
-        "online": online,
+        "online": services.worker_online(),
         "queued": project.briefs.filter(state=Brief.State.QUEUED).count(),
         "review": project.briefs.filter(state=Brief.State.REVIEW).count(),
         "memory": project.facts.filter(active=True).count(),
@@ -85,7 +80,7 @@ def reply(project, request_id, prompt, language, actor, *, entry=None):
     arabic = language == "ar"
     note = commands.note_in(prompt)
     draft = commands.is_draft(prompt)
-    written = None
+    written = plan = None
     brief = None
     if commands.is_status(prompt):
         kind = "status"
@@ -104,15 +99,18 @@ def reply(project, request_id, prompt, language, actor, *, entry=None):
         if draft and Runtime.objects.get(pk=1).paused:
             raise services.Conflict("paused")
         # Never hold a transaction or lock across network I/O.
-        written = inference.generate(
-            project,
-            prompt,
-            language,
-            draft,
-            list(project.facts.filter(active=True)[:5]),
-            entry=entry,
-        )
-        answer = written.text
+        facts = list(project.facts.filter(active=True)[:5])
+        if not draft and entry is None:
+            written = delegation.respond(project, prompt, language, facts)
+        if written is None:
+            written = inference.generate(
+                project, prompt, language, draft, facts, entry=entry
+            )
+        if isinstance(written, delegation.Plan):
+            kind, plan, written = "team", written, None
+            answer = delegation.announcement(plan, language)
+        else:
+            answer = written.text
 
     with transaction.atomic():
         gate = Runtime.objects.select_for_update().get(pk=1)
@@ -130,8 +128,8 @@ def reply(project, request_id, prompt, language, actor, *, entry=None):
                 current.pk, actor, body=note, source="Owner · Nasaq Studio"
             )
             current.refresh_from_db()
-        if kind == "draft":
-            if gate.paused:
+        if kind in ("draft", "team"):
+            if kind == "draft" and gate.paused:
                 raise services.Conflict("paused")
             service = (
                 Brief.Service.TESTS
@@ -143,7 +141,11 @@ def reply(project, request_id, prompt, language, actor, *, entry=None):
             )
             if not created:
                 raise services.Conflict("request_id")
-            services.record_draft(brief, current, answer, written.facts)
+            if plan:
+                delegation.start(brief, current, plan, actor)
+            else:
+                services.record_draft(brief, current, answer, written.facts)
+        model = plan or written
         return Turn.objects.create(
             project=current,
             request_id=request_id,
@@ -151,10 +153,10 @@ def reply(project, request_id, prompt, language, actor, *, entry=None):
             reply=answer,
             language=language,
             kind=kind,
-            source=written.source if written else "",
-            on_device=bool(written and written.on_device),
+            source=model.source if model else "",
+            on_device=bool(model and model.on_device),
             fallback=bool(written and written.fallback),
-            shared_notes=bool(written and written.facts),
+            shared_notes=plan.shared_notes if plan else bool(written and written.facts),
             memory_version=current.memory_version,
             brief=brief,
         )

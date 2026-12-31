@@ -6,13 +6,14 @@
   <h1>الفريق</h1>
   <a class="button" href="{% url 'agent-new' %}">＋ إضافة Agent</a>
 </div>
-<p class="note">التوزيع لا يعمل بعد، والشات يستخدم موديله الحالي. جهّز الفريق الآن وجرّب كل Agent وحده.</p>
+{% if not lead.enabled %}<p class="note">الـ Orchestrator معطّل، والشات يستخدم موديل المحادثة من «البروفايدرز».</p>
+{% elif not lead_problem and not ready %}<p class="note">لا يوجد Agent متاح الآن، فسيرد الـ Orchestrator على كل الرسائل بنفسه.</p>{% endif %}
 <section class="panel">
   <div class="line"><h2>الـ Orchestrator</h2><a href="{% url 'orchestrator' %}">تعديل</a></div>
   <div class="row line">
     <span><strong>{% if lead.primary %}<bdi>{{ lead.primary.title }}</bdi>{% else %}لم تختر موديلًا بعد{% endif %}</strong>
       <small>للطلب الواحد: {{ lead.max_steps }} خطوات بحد أقصى · <bdi>${{ lead.max_cost|usd }}</bdi> بحد أقصى</small></span>
-    {% if not lead.primary %}<span class="tag review">غير محدد</span>{% elif lead_problem %}<span class="tag failed">{{ lead_problem }}</span>{% else %}<span class="tag accepted">جاهز</span>{% endif %}
+    {% if not lead.primary %}<span class="tag review">غير محدد</span>{% elif lead_problem %}<span class="tag failed">{{ lead_problem }}</span>{% elif lead.enabled %}<span class="tag accepted">مفعّل</span>{% else %}<span class="tag">معطّل</span>{% endif %}
   </div>
 </section>
 <section class="panel providers">

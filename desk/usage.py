@@ -41,6 +41,12 @@ def committed(provider):
     return calls.aggregate(total=Sum(CHARGED))["total"] or 0
 
 
+def run_cost(run):
+    """Known costs and open reservations of one team request."""
+    calls = Call.objects.filter(step__run=run)
+    return calls.aggregate(total=Sum(CHARGED))["total"] or 0
+
+
 def priced(entry):
     return None not in (entry.input_price, entry.output_price)
 
@@ -66,8 +72,8 @@ def highest_cost(entry, request):
 
 
 @transaction.atomic(durable=True)  # Must be committed before the call is sent.
-def reserve(entry, purpose, request):
-    """Record the call before it is sent, or refuse it."""
+def reserve(entry, purpose, request, step=None, budget=None):
+    """Record the call before it is sent, or refuse it. `budget` limits one request."""
     kind = billing(entry)
     cost = 0
     if kind == Call.Billing.API:
@@ -75,12 +81,14 @@ def reserve(entry, purpose, request):
             # The lock makes simultaneous calls count each other.
             provider = Provider.objects.select_for_update().get(pk=entry.provider_id)
             cost = highest_cost(entry, request)
+            if budget is not None and cost > max(budget, 0):
+                raise ProviderError("run_cap")
             if cost and committed(provider) + cost > provider.monthly_limit:
                 raise ProviderError("spend_cap")
         elif providers.in_production():
             raise ProviderError("unpriced")
     return Call.objects.create(
-        model=entry, purpose=purpose, billing=kind, reserved_cost=cost
+        model=entry, purpose=purpose, billing=kind, reserved_cost=cost, step=step
     )
 
 

@@ -3,6 +3,7 @@ import time
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
+from desk import delegation
 from desk.providers import enforce_environment
 from desk.services import step
 
@@ -17,9 +18,12 @@ class Command(BaseCommand):
         enforce_environment()
         if options["once"]:
             step()
+            delegation.advance()
             return
         while True:
             close_old_connections()
             worked = step()
+            # One team step at a time, so a long request does not hold up the drafts.
+            worked = delegation.advance() or worked
             if not worked:
                 time.sleep(3)

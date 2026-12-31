@@ -218,6 +218,8 @@ function addBubble(text, role, language, brief, kind, source, sharedNotes, fallb
     title.textContent =
       kind === 'draft'
         ? 'Nasaq · Draft ready'
+        : kind === 'team'
+          ? 'Nasaq · Team at work'
         : kind === 'memory'
           ? 'Nasaq · Memory saved'
           : 'Nasaq';
@@ -243,7 +245,12 @@ function addBubble(text, role, language, brief, kind, source, sharedNotes, fallb
   p.dir = 'auto';
   p.textContent = text;
   block.append(p);
-  if (brief) {
+  if (brief && kind === 'team') {
+    const a = document.createElement('a');
+    a.href = '/requests/' + Number(brief) + '/';
+    a.textContent = 'Follow the work ↗';
+    block.append(a);
+  } else if (brief) {
     const note = document.createElement('small');
     note.dir = 'auto';
     note.textContent =
@@ -285,6 +292,9 @@ const errors = {
   invalid_request: 'The provider rejected the request. Test the model in Manage AI models.',
   spend_cap: 'This message could exceed the provider’s monthly spending limit, so it was not sent.',
   unpriced: 'Set the model’s prices in Manage AI models first.',
+  run_cap: 'Planning this could exceed the cost limit for one request. Raise it in Team.',
+  bad_plan: 'The orchestrator did not write a valid plan. Try again or choose a stronger model.',
+  team_busy: 'Your team is already working on a request in this project.',
   bridge: 'The subscription service is not running on this computer. Run start.ps1 -Subscriptions.',
   not_installed: 'The subscription program was not found on this computer.',
   tool_use: 'The model tried to use a tool, so its answer was rejected. Try again.',
@@ -329,8 +339,10 @@ async function send(message, voiceSession) {
     );
     retry = null;
     addReply(turn);
-    if (turn.brief) ownDraft = turn.brief;
-    const spoken = turn.brief
+    // A team's draft arrives later and is announced then.
+    const drafted = turn.brief && turn.kind === 'draft';
+    if (drafted) ownDraft = turn.brief;
+    const spoken = drafted
       ? wording('I saved a draft for your review. ', 'حفظت مسودة لمراجعتك. ') + turn.reply
       : turn.reply;
     subtitles(spoken);

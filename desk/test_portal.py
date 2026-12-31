@@ -7,7 +7,7 @@ from django.core.cache import cache
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from . import portal, providers
+from . import errors, portal, providers
 from .adapters import ProviderError, Reply
 from .forms import UsdField, to_usd
 from .models import Event, ModelEntry, Provider, Runtime
@@ -223,7 +223,7 @@ class PortalTests(TestCase):
         self.assertNotContains(response, "bad name")
         with patch(target, side_effect=ProviderError("auth")):
             response = self.post("provider", row.pk, action="fetch")
-        self.assertContains(response, portal.ERRORS["auth"])
+        self.assertContains(response, errors.ERRORS["auth"])
         response = self.post("provider", row.pk, action="model", identifier="known")
         self.assertContains(response, "مضاف بالفعل")
 
@@ -231,9 +231,10 @@ class PortalTests(TestCase):
         for code in (
             "auth quota rate_limited timeout unavailable "
             "invalid_request refused incomplete "
-            "bridge not_installed tool_use busy spend_cap unpriced"
+            "bridge not_installed tool_use busy spend_cap unpriced vault "
+            "run_cap bad_plan blocked too_long lost deadline stale off internal"
         ).split():
-            self.assertIn(code, portal.ERRORS)
+            self.assertIn(code, errors.ERRORS)
 
     def test_names_are_escaped_and_unknown_actions_rejected(self):
         row = self.provider(name="<script>x</script>")
@@ -310,7 +311,7 @@ class PortalTests(TestCase):
         self.assertEqual(providers.usable_models(), [entry])
         with patch("desk.portal.gateway.check_connection", return_value="auth"):
             page = self.post("provider-model", entry.pk, action="test")
-        self.assertContains(page, portal.SUBSCRIPTION_AUTH)
+        self.assertContains(page, errors.SUBSCRIPTION_AUTH)
         with override_settings(ENVIRONMENT="production"):
             self.assertNotContains(
                 self.client.get(reverse("provider-new")), "claude_cli"

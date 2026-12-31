@@ -19,7 +19,7 @@ from .models import Agent, Call, Event, Orchestrator, Project, Provider, Runtime
 LOCAL = "http://model:8080/v1"
 
 
-class TeamCase(TestCase):
+class TeamSetup:
     def setUp(self):
         cache.clear()
         self.owner = get_user_model().objects.create_user("owner")
@@ -62,7 +62,7 @@ class TeamCase(TestCase):
         )
 
 
-class TeamRuleTests(TeamCase):
+class TeamRuleTests(TeamSetup, TestCase):
     def test_everyone_needs_the_same_access_as_the_orchestrator(self):
         kinds = {
             "outside": {},
@@ -111,7 +111,7 @@ class TeamRuleTests(TeamCase):
         self.assertFalse(self.send.called)
 
 
-class TeamServiceTests(TeamCase):
+class TeamServiceTests(TeamSetup, TestCase):
     def test_first_team_is_disabled_and_has_no_model(self):
         self.assertEqual(Agent.objects.count(), 3)
         self.assertFalse(Agent.objects.exclude(enabled=False, primary=None).exists())
@@ -157,7 +157,7 @@ class TeamServiceTests(TeamCase):
         self.assertContains(page, "Helper")
 
 
-class TeamPageTests(TeamCase):
+class TeamPageTests(TeamSetup, TestCase):
     def confirm(self):
         session = self.client.session
         session["confirmed_at"] = time()
@@ -183,7 +183,7 @@ class TeamPageTests(TeamCase):
         ]
         for url in [reverse("team"), *urls]:
             self.assertIn("/login/", Client().get(url).headers["Location"])
-        self.assertContains(self.client.get(reverse("team")), "التوزيع لا يعمل بعد")
+        self.assertContains(self.client.get(reverse("team")), "الـ Orchestrator معطّل")
         for url in urls:
             for response in (self.client.get(url), self.client.post(url, {})):
                 self.assertIn(reverse("portal-confirm"), response.headers["Location"])

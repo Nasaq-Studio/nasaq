@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from . import conversation, inference, providers, services, speech
+from . import conversation, inference, providers, services, speech, team
 from .models import Project, Purpose
 
 
@@ -35,11 +35,17 @@ def model_option(entry):
 def defaults():
     """Models that answer when the owner picks none in the studio."""
     chosen = providers.routes()
-    return {
+    result = {
         purpose: model_option(chosen[purpose].primary)
         for purpose in Purpose.values
         if purpose in chosen and providers.usable(chosen[purpose].primary)
     }
+    lead = team.orchestrator()
+    if lead.enabled:  # It receives the chat instead of the chat model.
+        result.pop(Purpose.CHAT, None)
+        if providers.usable(lead.primary):
+            result[Purpose.CHAT] = model_option(lead.primary)
+    return result
 
 
 @never_cache
@@ -65,6 +71,7 @@ def room(request):
             "history": history,
             "models": [model_option(entry) for entry in providers.usable_models()],
             "defaults": defaults(),
+            "orchestrated": team.orchestrator().enabled,
         },
     )
 
