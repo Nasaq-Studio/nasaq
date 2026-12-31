@@ -111,6 +111,20 @@ progress { width:100%; height:10px; margin-top:10px; accent-color:var(--purple) 
 .review { color:#8e5400; background:#fff2da }
 .note { color:#4d399d; background:#f0edff; border-radius:10px; padding:12px 18px; margin:14px 0 }
 .text { white-space:pre-wrap; line-height:2; margin:15px 0 }
+.prose { line-height:1.9; margin:15px 0 }
+.prose p,.prose li { color:var(--ink) }
+.prose p { margin:0 0 12px }
+.prose h3,.prose h4,.prose h5,.prose h6 { font-size:17px; font-weight:600; margin:22px 0 8px }
+.prose h3 { font-size:20px }
+.prose ul,.prose ol { margin:0 0 14px; padding-inline-start:26px }
+.prose li p { margin:0 0 4px }
+.prose hr { border:0; border-top:1px solid var(--edge); margin:20px 0 }
+.prose blockquote { margin:0 0 12px; padding-inline-start:14px; border-inline-start:3px solid var(--edge) }
+.prose pre { direction:ltr; text-align:left; overflow-x:auto; background:var(--tint); border-radius:9px; padding:12px }
+.prose code { white-space:pre-wrap; background:var(--tint); border-radius:5px; padding:0 5px; unicode-bidi:plaintext; direction:inherit; display:inline }
+.prose pre code { padding:0; white-space:pre }
+.prose table { display:block; overflow-x:auto; margin-bottom:14px }
+.prose th,.prose td { white-space:normal; min-width:110px; vertical-align:top }
 details { border-top:1px solid var(--edge); padding:16px 0 4px; margin:14px 0 }
 details[open] + .decisions { display:none }
 @media (max-width:820px) {

@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from . import conversation, inference, providers, services, speech, team
+from . import conversation, delegation, inference, providers, services, speech, team
 from .models import Project, Purpose
 
 
@@ -82,6 +82,23 @@ def status(request, pk):
     data = conversation.activity(get_object_or_404(Project, pk=pk))
     data["defaults"] = defaults()
     return JsonResponse(data)
+
+
+@require_POST
+def control(request, pk):
+    """Cancel or continue the project's latest run from the studio."""
+    project = get_object_or_404(Project, pk=pk)
+    action = {"cancel": delegation.cancel, "continue": delegation.resume}.get(
+        request.POST.get("action")
+    )
+    run = project.runs.first()
+    if action is None or run is None or str(run.pk) != request.POST.get("run"):
+        return JsonResponse({"error": "run_changed"}, status=409)
+    try:
+        action(run.pk, request.user)
+    except services.Conflict as error:
+        return JsonResponse({"error": "run_changed", "detail": str(error)}, status=409)
+    return JsonResponse({"run": delegation.progress(project)})
 
 
 @require_POST
