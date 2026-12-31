@@ -23,6 +23,7 @@ urlpatterns = [
     path("events/", views.events, name="events"),
     path("admin/", portal.index, name="portal"),
     path("admin/confirm/", portal.confirm, name="portal-confirm"),
+    path("admin/usage/", portal.usage_page, name="usage"),
     path("admin/models/", portal.routes, name="routes"),
     path("admin/providers/new/", portal.create, name="provider-new"),
     path("admin/providers/<int:pk>/", portal.provider, name="provider"),

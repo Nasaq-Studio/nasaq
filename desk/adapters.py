@@ -59,7 +59,9 @@ class ProviderError(Exception):
 
 def _status_error(status):
     if status >= 500:
-        return ProviderError(STATUS_CODES.get(status, "unavailable"))
+        # A gateway can give up while the provider still finishes, and bills, the work.
+        lost = status in (502, 504, 524)
+        return ProviderError(STATUS_CODES.get(status, "unavailable"), lost=lost)
     return ProviderError(STATUS_CODES.get(status, "invalid_request"))
 
 

@@ -1,11 +1,14 @@
 """Owner screens for providers and models."""
 
+import re
+from datetime import timedelta
 from functools import wraps
 from time import time
 from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.core.cache import cache
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
@@ -15,7 +18,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import gateway, providers, services
+from . import gateway, providers, services, usage
 from .adapters import ProviderError
 from .forms import (
     ConfirmForm,
@@ -27,7 +30,7 @@ from .forms import (
     RouteForm,
     to_usd,
 )
-from .models import ModelEntry, Provider, Purpose
+from .models import Call, ModelEntry, Provider, Purpose
 from .vault import VaultError
 from .views import page
 
@@ -45,6 +48,9 @@ ERRORS = {
     "invalid_request": "رفض البروفايدر الطلب. راجع اسم الموديل والعنوان.",
     "refused": "رفض الموديل الرد على رسالة الاختبار.",
     "incomplete": "رد البروفايدر غير مفهوم. راجع العنوان ونوع البروفايدر.",
+    "spend_cap": "قد تتجاوز تكلفة النداء حد الصرف الشهري، فلم نرسله. "
+    "راجع الاستهلاك أو ارفع الحد.",
+    "unpriced": "أضف سعر الإدخال والإخراج أولًا. الإنتاج لا يرسل نداء دون سعر.",
     "bridge": "خدمة الاشتراكات لا تعمل على جهازك. شغّلها بالأمر "
     ".\\start.ps1 -Subscriptions",
     "not_installed": "برنامج الاشتراك غير مثبت على جهازك أو تعذّر العثور عليه.",
@@ -121,7 +127,16 @@ def index(request):
     rows = list(Provider.objects.prefetch_related("models"))
     for row in rows:
         row.problem = describe(row.test_error, row)
-        row.active_models = sum(entry.enabled for entry in row.models.all())
+        entries = [entry for entry in row.models.all() if entry.enabled]
+        row.active_models = len(entries)
+        row.uncapped = any(
+            usage.billing(entry) == Call.Billing.API and not usage.priced(entry)
+            for entry in entries
+        )
+        if not row.is_subscription:
+            row.spent = usage.committed(row)
+            row.capped = row.spent >= row.monthly_limit
+            row.near_cap = row.spent * 100 >= row.monthly_limit * 80
     chosen = providers.routes()
     uses = [
         {
@@ -137,6 +152,28 @@ def index(request):
         rows=rows,
         uses=uses,
         can_choose=bool(providers.usable_models()),
+    )
+
+
+@never_cache
+@require_GET
+def usage_page(request):
+    this_month, _ = usage.month()
+    start, end = usage.month()
+    asked = re.fullmatch(r"(20\d\d)-(0[1-9]|1[0-2])", request.GET.get("month", ""))
+    if asked:
+        start, end = usage.month(int(asked[1]), int(asked[2]))
+    if start > this_month:
+        return redirect("usage")
+    calls = Paginator(usage.recent(start, end), 25)
+    return portal_page(
+        request,
+        "usage.html",
+        start=start,
+        previous=start - timedelta(days=1),
+        following=end if start < this_month else None,
+        items=usage.summary(start, end),
+        calls=calls.get_page(request.GET.get("page")),
     )
 
 
@@ -271,6 +308,7 @@ def provider(request, pk):
         "provider.html",
         row=row,
         custom_url=custom_url,
+        on_device=providers.on_device(row),
         forms=forms,
         names=names,
         blocked=providers.blocked_reason(row),

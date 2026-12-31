@@ -283,6 +283,8 @@ const errors = {
   timeout: 'The model took too long to answer. Try again.',
   unavailable: 'The provider could not be reached. Try again shortly.',
   invalid_request: 'The provider rejected the request. Test the model in Manage AI models.',
+  spend_cap: 'This message could exceed the provider’s monthly spending limit, so it was not sent.',
+  unpriced: 'Set the model’s prices in Manage AI models first.',
   bridge: 'The subscription service is not running on this computer. Run start.ps1 -Subscriptions.',
   not_installed: 'The subscription program was not found on this computer.',
   tool_use: 'The model tried to use a tool, so its answer was rejected. Try again.',

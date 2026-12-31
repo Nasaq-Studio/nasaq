@@ -231,7 +231,7 @@ class PortalTests(TestCase):
         for code in (
             "auth quota rate_limited timeout unavailable "
             "invalid_request refused incomplete "
-            "bridge not_installed tool_use busy"
+            "bridge not_installed tool_use busy spend_cap unpriced"
         ).split():
             self.assertIn(code, portal.ERRORS)
 

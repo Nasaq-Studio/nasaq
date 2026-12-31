@@ -24,7 +24,7 @@
     {% for entry in models %}
     <a class="row line" href="{% url 'provider-model' entry.pk %}">
       <span><strong><bdi>{{ entry }}</bdi></strong>
-        <small>{% if row.is_subscription %}من حصة الاشتراك{% elif entry.input_price is None or entry.output_price is None %}السعر غير مكتمل{% else %}لكل مليون رمز: إدخال <bdi>${{ entry.input_price|usd }}</bdi> · إخراج <bdi>${{ entry.output_price|usd }}</bdi>{% endif %}</small></span>
+        <small>{% if row.is_subscription %}من حصة الاشتراك{% elif entry.input_price is None or entry.output_price is None %}{% if on_device %}محلي، دون تكلفة{% else %}السعر غير مكتمل، فلا يعمل عليه حد الصرف{% endif %}{% else %}لكل مليون رمز: إدخال <bdi>${{ entry.input_price|usd }}</bdi> · إخراج <bdi>${{ entry.output_price|usd }}</bdi>{% endif %}</small></span>
       <span class="tag {% if entry.enabled %}accepted{% endif %}">{% if entry.enabled %}مفعّل{% else %}معطّل{% endif %}</span>
     </a>
     {% empty %}<p>أضف موديلًا واحدًا على الأقل لتختبر الاتصال.</p>{% endfor %}
