@@ -1,0 +1,264 @@
+"""One interface for every provider. Replies are plain text and errors are codes."""
+
+import json
+import re
+from dataclasses import dataclass
+from time import monotonic
+from urllib.parse import urlsplit
+
+import anthropic
+import httpx2
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPSConnection
+from urllib3.connectionpool import HTTPSConnectionPool
+from urllib3.exceptions import HTTPError, NewConnectionError, ReadTimeoutError
+
+from .providers import is_local, is_public_address
+
+ANTHROPIC_URL = "https://api.anthropic.com"
+CONNECT_TIMEOUT = 5
+MAX_BODY = 2_000_000
+STATUS_CODES = {
+    401: "auth",
+    402: "quota",
+    403: "auth",
+    408: "timeout",
+    429: "rate_limited",
+    504: "timeout",
+}
+
+
+@dataclass(frozen=True)
+class Request:
+    system: str
+    messages: list
+    model: str
+    max_output_tokens: int
+    timeout: float = 60
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    request_id: str = ""
+
+
+class ProviderError(Exception):
+    """`code` is safe to show and store. The message never holds provider output."""
+
+    def __init__(self, code, *, lost=False, reply=None):
+        super().__init__(code)
+        self.code = code
+        self.lost = lost  # The provider may have done, and billed, the work.
+        self.reply = reply  # Usage of a refused or cut-off answer.
+
+
+def _status_error(status):
+    if status >= 500:
+        return ProviderError(STATUS_CODES.get(status, "unavailable"))
+    return ProviderError(STATUS_CODES.get(status, "invalid_request"))
+
+
+def _finish(reply, outcome):
+    """Accept complete text only."""
+    text = re.sub(r"<think>.*?</think>", "", reply.text, flags=re.S).strip()
+    if outcome == "done" and (not text or "<think>" in text):
+        outcome = "incomplete"
+    if outcome != "done":
+        raise ProviderError(outcome, reply=reply)
+    return Reply(
+        text, reply.model, reply.input_tokens, reply.output_tokens, reply.request_id
+    )
+
+
+class AnthropicAdapter:
+    def __init__(self, key, base_url=ANTHROPIC_URL):
+        # No retries: a retry can bill twice and outlive the caller's timeout.
+        # No environment proxies, credentials or redirects for the owner's key.
+        self.client = anthropic.Anthropic(
+            api_key=key,
+            base_url=base_url,
+            max_retries=0,
+            http_client=anthropic.DefaultHttpxClient(
+                trust_env=False, follow_redirects=False
+            ),
+        )
+
+    def _call(self, method, timeout, **options):
+        limit = anthropic.Timeout(timeout, connect=CONNECT_TIMEOUT)
+        try:
+            return method(timeout=limit, **options)
+        except anthropic.APIStatusError as exc:
+            raise _status_error(exc.status_code) from None
+        except anthropic.APIConnectionError as exc:
+            unsent = isinstance(
+                exc.__cause__, (httpx2.ConnectError, httpx2.ConnectTimeout)
+            )
+            timed_out = isinstance(exc, anthropic.APITimeoutError)
+            raise ProviderError(
+                "timeout" if timed_out else "unavailable", lost=not unsent
+            ) from None
+        except (anthropic.AnthropicError, ValueError):
+            raise ProviderError("incomplete", lost=True) from None
+
+    def list_models(self):
+        page = self._call(self.client.models.list, 15, limit=1000)
+        return sorted(item.id for item in page.data)
+
+    def generate(self, request):
+        # Current Claude models reject temperature and other sampling options.
+        message = self._call(
+            self.client.messages.create,
+            request.timeout,
+            model=request.model,
+            max_tokens=request.max_output_tokens,
+            system=request.system,
+            messages=request.messages,
+        )
+        usage = message.usage
+        reply = Reply(
+            "".join(block.text for block in message.content if block.type == "text"),
+            message.model,
+            usage.input_tokens
+            + (usage.cache_creation_input_tokens or 0)
+            + (usage.cache_read_input_tokens or 0),
+            usage.output_tokens,
+            message._request_id or "",
+        )
+        outcomes = {"end_turn": "done", "stop_sequence": "done", "refusal": "refused"}
+        return _finish(reply, outcomes.get(message.stop_reason, "incomplete"))
+
+
+class _PublicConnection(HTTPSConnection):
+    """Drop a public name that resolved to a private address before sending data."""
+
+    def _new_conn(self):
+        sock = super()._new_conn()
+        if not is_public_address(sock.getpeername()[0]):
+            sock.close()
+            raise NewConnectionError(self, "Private address refused")
+        return sock
+
+
+class _PublicPool(HTTPSConnectionPool):
+    ConnectionCls = _PublicConnection
+
+
+class _PublicAdapter(HTTPAdapter):
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {"https": _PublicPool}
+
+
+def _count(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+class OpenAICompatibleAdapter:
+    def __init__(self, key, base_url):
+        self.base_url = base_url
+        self.headers = {"Accept-Encoding": "identity"}
+        if key:
+            self.headers["Authorization"] = f"Bearer {key}"
+
+    def _session(self):
+        session = requests.Session()
+        session.trust_env = False  # Ignore proxies and .netrc credentials.
+        if not is_local(self.base_url):
+            session.adapters.clear()
+            session.mount("https://", _PublicAdapter())
+        return session
+
+    def _call(self, method, path, timeout, payload=None):
+        deadline = monotonic() + timeout
+        try:
+            with (
+                self._session() as session,
+                session.request(
+                    method,
+                    self.base_url + path,
+                    headers=self.headers,
+                    json=payload,
+                    timeout=(CONNECT_TIMEOUT, timeout),
+                    allow_redirects=False,
+                    stream=True,
+                ) as response,
+            ):
+                body = b""
+                # read1 returns what has arrived, so slow replies meet the deadline.
+                while chunk := response.raw.read1(65536):
+                    body += chunk
+                    if monotonic() > deadline:
+                        raise ProviderError("timeout", lost=True)
+                    if len(body) > MAX_BODY:
+                        raise ProviderError("incomplete", lost=True)
+        except requests.ConnectTimeout:
+            raise ProviderError("timeout") from None
+        except (requests.Timeout, ReadTimeoutError):
+            raise ProviderError("timeout", lost=True) from None
+        except (requests.RequestException, HTTPError) as exc:
+            reason = getattr(exc.args[0] if exc.args else None, "reason", None)
+            unsent = isinstance(reason, NewConnectionError)
+            raise ProviderError("unavailable", lost=not unsent) from None
+        try:
+            data = json.loads(body)
+        except ValueError:
+            data = None
+        if response.status_code != 200:
+            error = data.get("error") if isinstance(data, dict) else None
+            if isinstance(error, dict) and error.get("code") == "insufficient_quota":
+                raise ProviderError("quota")
+            raise _status_error(response.status_code)
+        if not isinstance(data, dict):
+            raise ProviderError("incomplete", lost=True)
+        return data, response.headers.get("x-request-id", "")[:120]
+
+    def list_models(self):
+        data, _ = self._call("GET", "/models", 15)
+        try:
+            return sorted(str(item["id"]) for item in data["data"])
+        except (KeyError, TypeError):
+            raise ProviderError("incomplete") from None
+
+    def generate(self, request):
+        # OpenAI replaced max_tokens. Other servers may only know the old name.
+        official = urlsplit(self.base_url).hostname == "api.openai.com"
+        limit = "max_completion_tokens" if official else "max_tokens"
+        data, request_id = self._call(
+            "POST",
+            "/chat/completions",
+            request.timeout,
+            {
+                "model": request.model,
+                "messages": [
+                    {"role": "system", "content": request.system},
+                    *request.messages,
+                ],
+                limit: request.max_output_tokens,
+            },
+        )
+        usage = data.get("usage")
+        usage = usage if isinstance(usage, dict) else {}
+        try:
+            choice = data["choices"][0]
+            message = choice["message"]
+            text = message.get("content") or ""
+            finish = choice.get("finish_reason")
+            refused = finish == "content_filter" or bool(message.get("refusal"))
+            if not isinstance(text, str):
+                raise TypeError
+        except (KeyError, IndexError, TypeError, AttributeError):
+            raise ProviderError("incomplete", lost=True) from None
+        reply = Reply(
+            text,
+            str(data.get("model") or request.model),
+            _count(usage.get("prompt_tokens")),
+            _count(usage.get("completion_tokens")),
+            request_id,
+        )
+        outcome = "done" if finish == "stop" else "incomplete"
+        return _finish(reply, "refused" if refused else outcome)

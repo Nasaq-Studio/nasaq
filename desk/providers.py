@@ -20,14 +20,19 @@ def in_production():
     return settings.ENVIRONMENT != "development"
 
 
+def is_public_address(value):
+    address = ipaddress.ip_address(value)
+    address = getattr(address, "ipv4_mapped", None) or address
+    return address.is_global and not address.is_multicast
+
+
 def is_local(base_url):
     """Judge the written address only. DNS answers must be checked on connection."""
     host = (urlsplit(base_url).hostname or "").lower()
     try:
-        address = ipaddress.ip_address(host)
+        return not is_public_address(host)
     except ValueError:
         return "." not in host or host.endswith(LOCAL_SUFFIXES)
-    return not (getattr(address, "ipv4_mapped", None) or address).is_global
 
 
 def clean_url(value):
@@ -121,7 +126,7 @@ def _untested(provider):
     provider.test_error = ""
 
 
-def _missing_key(provider):
+def missing_key(provider):
     keyless = provider.kind in Provider.SUBSCRIPTIONS or (
         provider.base_url and is_local(provider.base_url)
     )
@@ -184,7 +189,7 @@ def set_key(provider_id, actor, key):
         _seal(provider, key)
     else:
         provider.sealed_key = provider.key_hint = ""
-        provider.enabled = provider.enabled and not _missing_key(provider)
+        provider.enabled = provider.enabled and not missing_key(provider)
         _untested(provider)
     provider.save()
     _log(Event.Kind.PROVIDER_KEY, provider, actor)
@@ -197,7 +202,7 @@ def set_enabled(provider_id, actor, enabled):
     if enabled:
         if reason := blocked_reason(provider):
             raise Conflict(reason)
-        if _missing_key(provider):
+        if missing_key(provider):
             raise Conflict("أضف المفتاح قبل التفعيل.")
     if provider.enabled != enabled:
         provider.enabled = enabled
