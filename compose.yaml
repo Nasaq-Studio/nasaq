@@ -18,7 +18,9 @@ x-app: &app
     options: {max-size: "10m", max-file: "3"}
 
 services:
+  # Optional local model. Start it with .\start.ps1 -LocalModel.
   brain:
+    profiles: [local-model]
     image: ghcr.io/ggml-org/llama.cpp:server@sha256:78a923e719db95803ffc5d1ab7f2c34e75eaebf12aad0d22e4eeb2ecc6d1c97c
     command:
       - --model
@@ -74,10 +76,9 @@ services:
       db: {condition: service_healthy}
   web:
     <<: *app
-    secrets: [app_password, django_key, dl_key, provider_key]
+    secrets: [app_password, django_key, provider_key]
     depends_on:
       init: {condition: service_completed_successfully}
-      brain: {condition: service_started}
     volumes:
       - type: bind
         source: ./.local/arabic.onnx
@@ -106,6 +107,8 @@ services:
   worker:
     <<: *app
     command: ["python", "manage.py", "work"]
+    # Drafts may use an outside provider, so the worker needs internet access.
+    networks: [private, front]
     secrets: [app_password, django_key, provider_key]
   test-db:
     image: postgres:17-alpine
@@ -140,7 +143,6 @@ networks:
   front: {}
   tests: {internal: true}
 secrets:
-  dl_key: {file: ./.local/dl_key}
   db_root: {file: ./.local/db_root}
   django_key: {file: ./.local/django_key}
   app_password: {file: ./.local/app_password}

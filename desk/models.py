@@ -95,7 +95,11 @@ class Turn(models.Model):
     reply = models.TextField()
     language = models.CharField(max_length=2)
     kind = models.CharField(max_length=20)
-    provider = models.CharField(max_length=16, default="qwen")
+    # The model's name when it answered. Empty when no model was involved.
+    source = models.CharField(max_length=200, blank=True)
+    # A turn answered on a private address is never sent to an outside provider.
+    on_device = models.BooleanField(default=False)
+    fallback = models.BooleanField(default=False)
     shared_notes = models.BooleanField(default=False)
     memory_version = models.PositiveIntegerField()
     brief = models.ForeignKey(Brief, null=True, on_delete=models.PROTECT)
@@ -172,6 +176,10 @@ class ModelEntry(models.Model):
 
     def __str__(self):
         return self.label or self.identifier
+
+    @property
+    def title(self):
+        return f"{self.provider} · {self}"
 
 
 class Purpose(models.TextChoices):

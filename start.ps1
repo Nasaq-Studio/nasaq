@@ -1,4 +1,4 @@
-param([switch]$Test)
+param([switch]$Test, [switch]$LocalModel)
 
 $ErrorActionPreference = "Stop"
 Push-Location $PSScriptRoot
@@ -10,10 +10,11 @@ try {
     }
     if ($LASTEXITCODE -ne 0) { throw "Credential setup failed." }
     if (-not $Test) {
+        $modelOptions = @(if ($LocalModel) { "--local-model" })
         if (Get-Command uv -ErrorAction SilentlyContinue) {
-            uv run --no-project --python 3.12 python ops/models.py
+            uv run --no-project --python 3.12 python ops/models.py @modelOptions
         } else {
-            python ops/models.py
+            python ops/models.py @modelOptions
         }
         if ($LASTEXITCODE -ne 0) { throw "Model setup failed." }
     }
@@ -31,7 +32,8 @@ try {
             docker compose --profile test stop test-db
         }
     } else {
-        docker compose up -d --no-build --wait web worker
+        $services = @("web", "worker") + @(if ($LocalModel) { "brain" })
+        docker compose up -d --no-build --wait @services
         if ($LASTEXITCODE -ne 0) { throw "Startup failed. Inspect docker compose logs." }
         Write-Host "Nasaq: http://127.0.0.1:18080/"
         Write-Host "Owner password file: .local/owner_password"

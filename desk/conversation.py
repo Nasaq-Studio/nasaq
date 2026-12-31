@@ -78,17 +78,14 @@ def existing(project, request_id, prompt, language):
     return turn
 
 
-def reply(
-    project, request_id, prompt, language, actor, *, provider="qwen", share_notes=False
-):
+def reply(project, request_id, prompt, language, actor, *, entry=None):
     previous = existing(project, request_id, prompt, language)
     if previous:
         return previous
     arabic = language == "ar"
     note = commands.note_in(prompt)
     draft = commands.is_draft(prompt)
-    source = "workspace"
-    facts = []
+    written = None
     brief = None
     if commands.is_status(prompt):
         kind = "status"
@@ -107,27 +104,15 @@ def reply(
         if draft and Runtime.objects.get(pk=1).paused:
             raise services.Conflict("paused")
         # Never hold a transaction or lock across network I/O.
-        # The browser can select a mode, never an endpoint or a credential.
-        cloud = provider == "dl"
-        if not cloud or share_notes:
-            facts = list(project.facts.filter(active=True)[:5])
-        try:
-            answer = inference.generate(
-                project,
-                prompt,
-                language,
-                draft,
-                facts,
-                cloud=cloud,
-                share_notes=share_notes,
-            )
-            source = provider
-        except inference.InferenceError as exc:
-            if not cloud or str(exc) not in ("unavailable", "unconfigured"):
-                raise
-            # One local attempt. Do not retry a cloud request or persist a partial turn.
-            answer = inference.generate(project, prompt, language, draft, facts)
-            source = "fallback"
+        written = inference.generate(
+            project,
+            prompt,
+            language,
+            draft,
+            list(project.facts.filter(active=True)[:5]),
+            entry=entry,
+        )
+        answer = written.text
 
     with transaction.atomic():
         gate = Runtime.objects.select_for_update().get(pk=1)
@@ -158,7 +143,7 @@ def reply(
             )
             if not created:
                 raise services.Conflict("request_id")
-            services.record_draft(brief, current, answer, facts)
+            services.record_draft(brief, current, answer, written.facts)
         return Turn.objects.create(
             project=current,
             request_id=request_id,
@@ -166,8 +151,10 @@ def reply(
             reply=answer,
             language=language,
             kind=kind,
-            provider=source,
-            shared_notes=source == "dl" and share_notes,
+            source=written.source if written else "",
+            on_device=bool(written and written.on_device),
+            fallback=bool(written and written.fallback),
+            shared_notes=bool(written and written.facts),
             memory_version=current.memory_version,
             brief=brief,
         )

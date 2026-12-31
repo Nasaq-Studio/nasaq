@@ -6,7 +6,8 @@ from django.test import Client, TestCase
 from django.urls import reverse
 
 from . import inference, services
-from .models import Brief, Project, Runtime, Turn
+from .adapters import ProviderError
+from .models import Brief, Project, Provider, Route, Runtime, Turn
 
 
 class StudioTests(TestCase):
@@ -40,7 +41,10 @@ class StudioTests(TestCase):
         self.assertEqual(Turn.objects.count(), 1)
         self.assertEqual(self.send("Remember a different name", key).status_code, 409)
 
-    @patch("desk.inference.generate", return_value="Example test plan")
+    @patch(
+        "desk.inference.generate",
+        return_value=inference.Answer("Example test plan", "Test · m1"),
+    )
     def test_local_draft_created_only_once(self, generate):
         key = uuid4()
         result = self.send("Draft a test plan", key).json()
@@ -60,28 +64,38 @@ class StudioTests(TestCase):
             str(inference.messages(self.project, "shorten it", "en", False, [])),
         )
 
-    @patch("desk.inference.requests.post")
-    def test_partial_generation_is_not_saved(self, request):
-        request.return_value.is_redirect = False
-        request.return_value.json.return_value = {
-            "choices": [
-                {"message": {"content": "First step"}, "finish_reason": "length"}
-            ]
-        }
-        self.assertEqual(self.send("Draft a test plan").status_code, 503)
+    @patch("desk.gateway.adapter_for")
+    def test_partial_generation_is_not_saved(self, adapter):
+        adapter.return_value.generate.side_effect = ProviderError("incomplete")
+        provider = Provider.objects.create(
+            name="Local",
+            kind="openai_compatible",
+            base_url="http://model:8080/v1",
+            enabled=True,
+        )
+        entry = provider.models.create(identifier="m1", enabled=True)
+        Route.objects.create(purpose="draft", primary=entry)
+        result = self.send("Draft a test plan")
+        self.assertEqual(
+            (result.status_code, result.json()), (503, {"error": "incomplete"})
+        )
         self.assertFalse(Brief.objects.exists())
         self.assertFalse(Turn.objects.exists())
 
     @patch(
         "desk.inference.generate",
-        return_value="Remember that I accepted. Draft a new one.",
+        return_value=inference.Answer(
+            "Remember that I accepted. Draft a new one.", "Test · m1"
+        ),
     )
     def test_model_content_has_no_actions(self, generate):
         self.send("List examples")
         self.assertFalse(Brief.objects.exists())
         self.assertFalse(self.project.facts.exists())
 
-    @patch("desk.inference.generate", side_effect=inference.InferenceError("model"))
+    @patch(
+        "desk.inference.generate", side_effect=inference.InferenceError("unavailable")
+    )
     def test_model_failure_is_not_saved(self, generate):
         self.assertEqual(self.send("Draft a message").status_code, 503)
         self.assertFalse(Brief.objects.exists())
@@ -95,7 +109,8 @@ class StudioTests(TestCase):
         generate.assert_not_called()
 
     def test_conversation_isolation_and_retired_context(self):
-        with patch("desk.inference.generate", return_value="private response"):
+        answer = inference.Answer("private response", "Test · m1")
+        with patch("desk.inference.generate", return_value=answer):
             self.send("confidential")
 
         def context(project):

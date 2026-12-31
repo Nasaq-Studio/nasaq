@@ -5,28 +5,33 @@ const $ = (id) => document.getElementById(id);
 const api = $('conversation').dataset;
 const csrf = document.querySelector('[name=csrfmiddlewaretoken]').value;
 const input = $('message');
-const provider = $('provider');
-const shareNotes = $('shareNotes');
-const cloud = () => provider.value === 'dl';
+const picker = $('model');
+const models = JSON.parse($('models').textContent);
+let defaults = JSON.parse($('defaults').textContent);
+// The studio choice answers chat and drafts. Otherwise each use has its own default.
+const picked = () => models.find((item) => String(item.id) === picker.value);
+const chatModel = () => picked() || defaults.chat;
 try {
-  if (localStorage.getItem('nasaq.model') === 'qwen') provider.value = 'qwen';
+  const saved = localStorage.getItem('nasaq.model');
+  if (models.some((item) => String(item.id) === saved)) picker.value = saved;
 } catch {
   /* Storage is optional. */
 }
-function routeChanged() {
-  shareNotes.checked = false;
-  $('noteOption').hidden = !cloud();
-  $('routeInfo').textContent = cloud()
-    ? 'dl.new · Text + recent cloud chat'
-    : 'Qwen · Chat stays on this device';
+function showRoute() {
+  const place = (item) => item.title + (item.on_device ? ' (local)' : '');
+  const chat = chatModel();
+  const draft = picked() || defaults.draft;
+  $('setup').hidden = Boolean(chat && draft);
+  const text =
+    chat && chat.id === draft?.id
+      ? place(chat)
+      : `Chat: ${chat ? place(chat) : 'not set'} · Drafts: ${draft ? place(draft) : 'not set'}`;
+  if ($('routeInfo').textContent !== text) $('routeInfo').textContent = text;
 }
-routeChanged();
-shareNotes.onchange = display;
-provider.onchange = () => {
+picker.onchange = () => {
   stop();
-  routeChanged();
   try {
-    localStorage.setItem('nasaq.model', provider.value);
+    localStorage.setItem('nasaq.model', picker.value);
   } catch {
     /* Private browser. */
   }
@@ -44,7 +49,8 @@ let recording,
   sound = true,
   lastSnapshot,
   retry,
-  ownDraft;
+  ownDraft,
+  checked = false;
 let session = 0,
   followTimer;
 const history = JSON.parse($('history').textContent);
@@ -71,18 +77,20 @@ function subtitles(text) {
 }
 function showUnseenNotes() {
   const count = lastSnapshot?.memory || 0;
-  const unseen = cloud() && !shareNotes.checked && count > 0;
+  const model = chatModel();
+  const unseen = Boolean(model) && !model.share_notes && count > 0;
   $('notesUnseen').hidden = !unseen;
   const text = unseen
     ? wording(
-        `DeepSeek can’t see your saved notes (${count}). Turn on Share project notes or use Qwen.`,
-        `ملاحظاتك المحفوظة (${count}) مش واصلة لـ DeepSeek. فعّل Share project notes أو استخدم Qwen.`,
+        `${model.title} can’t see your saved notes (${count}). You can allow it in the provider’s settings.`,
+        `ملاحظاتك المحفوظة (${count}) مش واصلة لـ ${model.title}. تقدر تسمح بيها من إعدادات البروفايدر.`,
       )
     : '';
   // Rewriting identical text would make screen readers repeat it.
   if ($('notesUnseen').textContent !== text) $('notesUnseen').textContent = text;
 }
 function display() {
+  showRoute();
   showUnseenNotes();
   const phase = state.starting
     ? 'permission'
@@ -108,7 +116,7 @@ function display() {
     transcribing: 'Transcribing',
     speaking: 'Speaking',
     ready: 'Ready',
-    starting: 'Model loading',
+    starting: checked ? 'No chat model' : 'Starting',
   }[phase];
   if (state.speaking && state.charIndex) {
     const el = $('caption');
@@ -135,8 +143,7 @@ function display() {
   $('previewVoice').disabled = busy || state.listening;
   $('project').disabled =
     $('language').disabled =
-    provider.disabled =
-    shareNotes.disabled =
+    picker.disabled =
       busy || state.listening;
   $('voiceInfo').textContent = state.listening
     ? 'Mic on · Pause to send'
@@ -202,7 +209,7 @@ function showChat(chat) {
   $('activityTab').setAttribute('aria-pressed', !chat);
   if (chat) $('thread').scrollTop = $('thread').scrollHeight;
 }
-function addBubble(text, role, language, brief, kind, source, sharedNotes) {
+function addBubble(text, role, language, brief, kind, source, sharedNotes, fallback) {
   const block = document.createElement('div');
   block.className = 'bubble ' + role;
   if (role === 'ai') {
@@ -216,14 +223,9 @@ function addBubble(text, role, language, brief, kind, source, sharedNotes) {
           : 'Nasaq';
     if (source) {
       const info = document.createElement('span');
-      info.className = source === 'fallback' ? 'source fallback' : 'source';
+      info.className = fallback ? 'source fallback' : 'source';
       info.textContent =
-        {
-          dl: 'DeepSeek · dl.new',
-          qwen: 'Qwen · Local',
-          fallback: 'Qwen · Cloud unavailable',
-          workspace: 'Workspace',
-        }[source] + (sharedNotes ? ' · Notes shared' : '');
+        source + (fallback ? ' · Fallback' : '') + (sharedNotes ? ' · Notes shared' : '');
       title.append(info);
     }
     const replay = document.createElement('button');
@@ -258,6 +260,11 @@ function addBubble(text, role, language, brief, kind, source, sharedNotes) {
   return block;
 }
 
+function addReply(turn) {
+  const { reply, language, brief, kind, source, shared_notes, fallback } = turn;
+  addBubble(reply, 'ai', language, brief, kind, source, shared_notes, fallback);
+}
+
 const errors = {
   invalid: 'Please check your message and try again.',
   paused: 'The worker is paused. Resume it in Workspace before requesting a draft.',
@@ -267,7 +274,16 @@ const errors = {
   silence: 'I didn’t catch that. Try speaking closer to your microphone.',
   audio: 'Please record a short message of up to 28 seconds.',
   voice: 'Voice input is unavailable. You can still type.',
-  model: 'The model could not answer. Check Activity or try again shortly.',
+  unrouted: 'No model is set for this yet. Choose one in Manage AI models.',
+  disabled: 'The selected model is disabled. Choose another or enable it in Manage AI models.',
+  vault: 'The provider key could not be read. Enter it again in Manage AI models.',
+  auth: 'The provider rejected the key. Replace it in Manage AI models.',
+  quota: 'The provider account has no credit left.',
+  rate_limited: 'The provider is receiving too many requests. Try again shortly.',
+  timeout: 'The model took too long to answer. Try again.',
+  unavailable: 'The provider could not be reached. Try again shortly.',
+  invalid_request: 'The provider rejected the request. Test the model in Manage AI models.',
+  refused: 'The model declined to answer this message.',
   incomplete: 'The model returned an incomplete answer. Please try again.',
 };
 async function post(url, body) {
@@ -303,12 +319,11 @@ async function send(message, voiceSession) {
         request_id: requestId,
         message: prompt,
         language,
-        provider: provider.value,
-        share_notes: cloud() && shareNotes.checked ? '1' : '0',
+        model: picker.value,
       }),
     );
     retry = null;
-    addBubble(turn.reply, 'ai', language, turn.brief, turn.kind, turn.provider, turn.shared_notes);
+    addReply(turn);
     if (turn.brief) ownDraft = turn.brief;
     const spoken = turn.brief
       ? wording('I saved a draft for your review. ', 'حفظت مسودة لمراجعتك. ') + turn.reply
@@ -506,7 +521,9 @@ async function refresh() {
     }
     if (!r.ok) throw Error('status');
     const info = await r.json();
-    state.ready = info.ready || (cloud() && info.dl_enabled);
+    defaults = info.defaults;
+    checked = true;
+    state.ready = Boolean(chatModel());
     for (const key of ['queued', 'review', 'memory']) $(key).textContent = info[key];
     $('activityStatus').textContent =
       (info.paused
@@ -515,8 +532,7 @@ async function refresh() {
           ? 'Worker online'
           : 'No recent worker heartbeat') +
       ' · ' +
-      (info.ready ? 'Qwen ready' : 'Qwen unavailable') +
-      (info.dl_enabled ? ' · dl.new configured' : ' · Local only');
+      (state.ready ? 'Chat model set' : 'No chat model');
     if (info.latest) {
       const labels = {
         queued: 'Queued',
@@ -559,15 +575,7 @@ if (!history.length) {
 } else {
   for (const turn of history) {
     addBubble(turn.prompt, 'user', turn.language);
-    addBubble(
-      turn.reply,
-      'ai',
-      turn.language,
-      turn.brief,
-      turn.kind,
-      turn.provider,
-      turn.shared_notes,
-    );
+    addReply(turn);
   }
   subtitles(history.at(-1).reply);
 }
