@@ -13,6 +13,7 @@
 <p>
   <span class="tag {% if row.enabled %}accepted{% endif %}">{% if row.enabled %}مفعّل{% else %}معطّل{% endif %}</span>
   <span class="tag">{{ row.get_kind_display }}</span>
+  {% if row.is_subscription %}<span class="tag review">تطوير فقط</span>{% endif %}
   {% if row.tested_at %}<span class="tag {% if row.test_ok %}accepted{% else %}failed{% endif %}">{% if row.test_ok %}نجح{% else %}فشل{% endif %} آخر اختبار · <bdi>{{ row.tested_at|date:"Y-m-d H:i" }}</bdi></span>{% endif %}
 </p>
 {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
@@ -23,7 +24,7 @@
     {% for entry in models %}
     <a class="row line" href="{% url 'provider-model' entry.pk %}">
       <span><strong><bdi>{{ entry }}</bdi></strong>
-        <small>{% if entry.input_price is None or entry.output_price is None %}السعر غير مكتمل{% else %}لكل مليون رمز: إدخال <bdi>${{ entry.input_price|usd }}</bdi> · إخراج <bdi>${{ entry.output_price|usd }}</bdi>{% endif %}</small></span>
+        <small>{% if row.is_subscription %}من حصة الاشتراك{% elif entry.input_price is None or entry.output_price is None %}السعر غير مكتمل{% else %}لكل مليون رمز: إدخال <bdi>${{ entry.input_price|usd }}</bdi> · إخراج <bdi>${{ entry.output_price|usd }}</bdi>{% endif %}</small></span>
       <span class="tag {% if entry.enabled %}accepted{% endif %}">{% if entry.enabled %}مفعّل{% else %}معطّل{% endif %}</span>
     </a>
     {% empty %}<p>أضف موديلًا واحدًا على الأقل لتختبر الاتصال.</p>{% endfor %}
@@ -35,12 +36,20 @@
     </div>
   </section>
   <aside>
+    {% if row.is_subscription %}
+    <section class="panel">
+      <h2>الاتصال</h2>
+      <p>يستخدم تسجيل الدخول الموجود على جهازك، ولا يحفظ التطبيق أي مفتاح. تعمل كل رسالة دون أدوات أو وصول إلى ملفاتك.</p>
+      <p>خدمة الاشتراكات تتوقف مع إعادة تشغيل الجهاز. شغّلها بالأمر <code dir="ltr">.\start.ps1 -Subscriptions</code></p>
+    </section>
+    {% else %}
     <section class="panel">
       <h2>المفتاح</h2>
       {% if row.sealed_key %}<p>محفوظ ومشفّر، وينتهي بـ <bdi>{{ row.key_hint }}</bdi></p>{% else %}<p>لا يوجد مفتاح محفوظ.</p>{% endif %}
       {% include "form.html" with form=forms.key submit="حفظ المفتاح" action="key" %}
       {% if row.sealed_key %}<form method="post">{% csrf_token %}<button class="link danger" name="action" value="remove-key">حذف المفتاح{% if row.enabled %} وتعطيل البروفايدر{% endif %}</button></form>{% endif %}
     </section>
+    {% endif %}
     <section class="panel">
       <h2>الإعدادات</h2>
       {% if custom_url %}<p>تغيير العنوان يحذف المفتاح ويعطّل البروفايدر.</p>{% endif %}

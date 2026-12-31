@@ -77,7 +77,7 @@ def clean_key(value):
 def blocked_reason(provider):
     if not in_production():
         return ""
-    if provider.kind in Provider.SUBSCRIPTIONS:
+    if provider.is_subscription:
         return "الاشتراكات متاحة في التطوير فقط. استخدم مفتاح API."
     if provider.base_url and (
         is_local(provider.base_url) or not provider.base_url.startswith("https://")
@@ -113,7 +113,7 @@ def _save(entry):
 
 
 def _seal(provider, key):
-    if provider.kind in Provider.SUBSCRIPTIONS:
+    if provider.is_subscription:
         raise Conflict("بروفايدر الاشتراك لا يحتاج إلى مفتاح.")
     key = clean_key(key)
     provider.sealed_key = vault.seal(key, provider.kind, provider.base_url)
@@ -127,7 +127,7 @@ def _untested(provider):
 
 
 def missing_key(provider):
-    keyless = provider.kind in Provider.SUBSCRIPTIONS or on_device(provider)
+    keyless = provider.is_subscription or on_device(provider)
     return not keyless and not provider.sealed_key
 
 

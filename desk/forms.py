@@ -112,10 +112,12 @@ class ProviderForm(forms.Form):
         help_text="عند التفعيل يصل إليه مقتطف من أحدث خمس ملاحظات في المشروع مع كل رسالة.",
     )
 
-    def __init__(self, *args, custom_url, **kwargs):
+    def __init__(self, *args, custom_url, subscription=False, **kwargs):
         super().__init__(*args, **kwargs)
         if not custom_url:
             del self.fields["base_url"]
+        if subscription:  # Paid by the plan, not per call.
+            del self.fields["monthly_limit"]
 
 
 class NewProviderForm(ProviderForm):
@@ -127,12 +129,21 @@ class NewProviderForm(ProviderForm):
     field_order = ["name", "base_url", "key", "monthly_limit", "share_notes"]
 
     def __init__(self, *args, kind, **kwargs):
-        initial = {"monthly_limit": "10"}
-        if kind == "anthropic":
-            initial["name"] = "Anthropic"
+        names = {
+            "anthropic": "Anthropic",
+            "claude_cli": "اشتراك Claude",
+            "codex_cli": "اشتراك ChatGPT",
+        }
+        subscription = kind.endswith("_cli")
         super().__init__(
-            *args, custom_url=kind == "openai_compatible", initial=initial, **kwargs
+            *args,
+            custom_url=kind == "openai_compatible",
+            subscription=subscription,
+            initial={"monthly_limit": "10", "name": names.get(kind, "")},
+            **kwargs,
         )
+        if subscription:
+            del self.fields["key"]
 
 
 class NewModelForm(forms.Form):
@@ -167,6 +178,12 @@ class ModelForm(forms.Form):
         help_text="يشمل تفكير الموديل غير الظاهر. الرقم القليل قد يقطع الرد.",
     )
     enabled = forms.BooleanField(label="الموديل مفعّل", required=False)
+
+    def __init__(self, *args, subscription=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if subscription:  # The programs accept neither a price nor an output limit.
+            for name in ("input_price", "output_price", "max_output"):
+                del self.fields[name]
 
 
 class ModelChoice(forms.ModelChoiceField):

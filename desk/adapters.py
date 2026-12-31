@@ -262,3 +262,68 @@ class OpenAICompatibleAdapter:
         )
         outcome = "done" if finish == "stop" else "incomplete"
         return _finish(reply, "refused" if refused else outcome)
+
+
+class SubscriptionAdapter:
+    """Ask the bridge on the owner's computer. Development only."""
+
+    CODES = frozenset(
+        "auth quota rate_limited timeout unavailable invalid_request refused "
+        "incomplete busy tool_use not_installed".split()
+    )
+
+    def __init__(self, kind, url, token):
+        self.kind = kind
+        self.bridge = OpenAICompatibleAdapter(token, url)
+
+    def _call(self, method, path, timeout, payload=None):
+        try:
+            data, _ = self.bridge._call(method, path, timeout, payload)
+        except ProviderError as exc:
+            # The bridge reports provider problems in its body, so this is its own.
+            code = "timeout" if exc.code == "timeout" and exc.lost else "bridge"
+            raise ProviderError(code, lost=exc.lost) from None
+        if error := data.get("error"):
+            raise ProviderError(error if error in self.CODES else "incomplete")
+        return data
+
+    def list_models(self):
+        names = self._call("GET", f"/models/{self.kind}", 30).get("models")
+        if not isinstance(names, list):
+            raise ProviderError("incomplete")
+        return [str(name) for name in names]
+
+    def generate(self, request):
+        *earlier, last = request.messages
+        prompt = last["content"]
+        if earlier:
+            # The programs take one text, so earlier turns become a quoted transcript.
+            speakers = {"user": "User", "assistant": "Nasaq"}
+            lines = [f"{speakers[turn['role']]}: {turn['content']}" for turn in earlier]
+            prompt = (
+                "Conversation so far:\n"
+                + "\n".join(lines)
+                + "\n\nReply only to this new message from the user:\n"
+                + prompt
+            )
+        data = self._call(
+            "POST",
+            "/generate",
+            request.timeout + 30,  # The bridge may wait for another answer first.
+            {
+                "kind": self.kind,
+                "model": request.model,
+                "system": request.system,
+                "prompt": prompt,
+                "timeout": request.timeout,
+            },
+        )
+        if not isinstance(data.get("text"), str):
+            raise ProviderError("incomplete")
+        reply = Reply(
+            data["text"],
+            str(data.get("model") or request.model),
+            _count(data.get("input_tokens")),
+            _count(data.get("output_tokens")),
+        )
+        return _finish(reply, "done")

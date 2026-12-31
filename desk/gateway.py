@@ -4,7 +4,10 @@ import re
 from threading import BoundedSemaphore, Lock
 from time import monotonic
 
+from django.conf import settings
 from django.utils import timezone
+
+from nasaq.secrets import secret
 
 from . import providers
 from .adapters import (
@@ -12,6 +15,7 @@ from .adapters import (
     OpenAICompatibleAdapter,
     ProviderError,
     Request,
+    SubscriptionAdapter,
 )
 from .errors import Conflict
 from .models import Call, Provider
@@ -26,7 +30,14 @@ def adapter_for(provider):
         return OpenAICompatibleAdapter(
             providers.reveal_key(provider), provider.base_url
         )
-    raise Conflict("هذا النوع غير متاح بعد.")
+    # blocked_reason has already refused subscriptions in production.
+    if not settings.BRIDGE_URL:
+        raise ProviderError("bridge")
+    try:
+        token = secret("bridge_token")
+    except (OSError, RuntimeError):
+        raise ProviderError("bridge") from None
+    return SubscriptionAdapter(provider.kind, settings.BRIDGE_URL, token)
 
 
 _slots = {}
@@ -34,12 +45,18 @@ _slots_lock = Lock()
 
 
 def _slot(provider):
-    """Limit simultaneous calls. A model on this device handles one at a time."""
-    local = providers.on_device(provider)
+    """Limit simultaneous calls. Local models and subscriptions take one at a time."""
+    single = providers.on_device(provider) or provider.is_subscription
     with _slots_lock:
         return _slots.setdefault(
-            (provider.pk, local), BoundedSemaphore(1 if local else 3)
+            (provider.pk, single), BoundedSemaphore(1 if single else 3)
         )
+
+
+def _timeout(provider):
+    if provider.is_subscription:
+        return 110  # Starts a program for every message. The bridge allows 120.
+    return 90 if providers.on_device(provider) else 60
 
 
 def _record(entry, purpose, started, reply, error=None):
@@ -47,7 +64,13 @@ def _record(entry, purpose, started, reply, error=None):
     cost = tokens_in = tokens_out = None
     if reply:
         tokens_in, tokens_out = reply.input_tokens, reply.output_tokens
-        if None not in (tokens_in, tokens_out, entry.input_price, entry.output_price):
+        billable = not entry.provider.is_subscription
+        if billable and None not in (
+            tokens_in,
+            tokens_out,
+            entry.input_price,
+            entry.output_price,
+        ):
             total = tokens_in * entry.input_price + tokens_out * entry.output_price
             cost = -(-total // 1_000_000)
     state = Call.State.DONE
@@ -57,7 +80,9 @@ def _record(entry, purpose, started, reply, error=None):
         model=entry,
         purpose=purpose,
         state=state,
-        billing=Call.Billing.API,
+        billing=Call.Billing.SUBSCRIPTION
+        if entry.provider.is_subscription
+        else Call.Billing.API,
         error=error.code if error else "",
         input_tokens=tokens_in,
         output_tokens=tokens_out,
@@ -82,7 +107,7 @@ def generate(entry, purpose, system, messages):
                 messages=messages,
                 model=entry.identifier,
                 max_output_tokens=entry.max_output,
-                timeout=90 if providers.on_device(provider) else 60,
+                timeout=_timeout(provider),
             )
         )
     except ProviderError as exc:
@@ -107,15 +132,15 @@ def check_connection(entry):
     provider = Provider.objects.get(pk=entry.provider_id)
     if providers.missing_key(provider):
         raise Conflict("أضف المفتاح قبل الاختبار.")
-    adapter = adapter_for(provider)
     try:
+        adapter = adapter_for(provider)
         adapter.generate(
             Request(
                 system="Reply with one word.",
                 messages=[{"role": "user", "content": "Say OK."}],
                 model=entry.identifier,
                 max_output_tokens=min(entry.max_output, 1024),
-                timeout=30,
+                timeout=60 if provider.is_subscription else 30,
             )
         )
         error = ""

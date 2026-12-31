@@ -18,7 +18,7 @@ from .adapters import (
     Request,
 )
 from .errors import Conflict
-from .models import Provider
+from .models import Call, Provider
 
 KEY = "sk-test-not-a-real-key-7Q2x"
 ASK = Request("Be brief.", [{"role": "user", "content": "سؤال"}], "m1", 300, 2)
@@ -402,11 +402,72 @@ class ConnectionCheckTests(TestCase):
                 with self.assertRaises(Conflict):
                     gateway.check_connection(entry)
             self.assertFalse(seen)
-        plan = providers.create(self.owner, "Plan", "claude_cli")
-        with self.assertRaises(Conflict):
-            gateway.adapter_for(plan)
         keyless = providers.create(self.owner, "Empty", "anthropic")
         with self.assertRaises(Conflict):
             gateway.check_connection(
                 providers.save_model(keyless.pk, self.owner, "claude-opus-5-6")
             )
+
+
+class SubscriptionTests(TestCase):
+    def setUp(self):
+        owner = get_user_model().objects.create_user("owner")
+        self.row = providers.create(owner, "Plan", "claude_cli")
+        self.model = providers.save_model(
+            self.row.pk, owner, "opus", input_price=1, output_price=1
+        )
+        self.enterContext(patch("desk.gateway.secret", return_value="bridge-token"))
+        self.enterContext(patch.dict("desk.gateway._slots", clear=True))
+
+    def ask(self, *messages, **answer):
+        """Send messages through a real local server that plays the bridge."""
+        with server(**answer) as (url, seen), override_settings(BRIDGE_URL=url):
+            try:
+                return gateway.generate(self.model, "chat", "Rules", list(messages))
+            finally:
+                self.seen = seen
+
+    def test_request_and_usage(self):
+        body = {"text": " رد ", "model": "m", "input_tokens": 9, "output_tokens": 3}
+        reply = self.ask(
+            {"role": "user", "content": "أول"},
+            {"role": "assistant", "content": "تمام"},
+            {"role": "user", "content": "سؤال"},
+            body=body,
+        )
+        self.assertEqual((reply.text, reply.output_tokens), ("رد", 3))
+        path, headers, sent = self.seen[0]
+        self.assertEqual(path, "/generate")
+        self.assertEqual(headers["Authorization"], "Bearer bridge-token")
+        self.assertEqual((sent["kind"], sent["model"]), ("claude_cli", "opus"))
+        self.assertEqual(sent["system"], "Rules")
+        self.assertIn("User: أول\nNasaq: تمام", sent["prompt"])
+        self.assertTrue(sent["prompt"].endswith("\nسؤال"))
+        call = Call.objects.get()
+        self.assertEqual((call.billing, call.cost), ("subscription", None))
+
+    def test_errors_from_the_bridge(self):
+        ask = {"role": "user", "content": "سؤال"}
+        for answer, code in (
+            ({"body": {"error": "tool_use"}}, "tool_use"),
+            ({"body": {"error": "auth"}}, "auth"),
+            ({"body": {"error": "<secret>"}}, "incomplete"),
+            ({"body": {"text": None}}, "incomplete"),
+            ({"body": {"error": "denied"}, "status": 401}, "bridge"),
+        ):
+            with (
+                self.subTest(code, answer=answer),
+                self.assertRaises(ProviderError) as caught,
+            ):
+                self.ask(ask, **answer)
+            self.assertEqual(caught.exception.code, code)
+
+    def test_a_stopped_or_unset_bridge_has_its_own_code(self):
+        for url in ("http://127.0.0.1:9", ""):
+            with self.subTest(url), override_settings(BRIDGE_URL=url):
+                self.assertEqual(gateway.check_connection(self.model), "bridge")
+
+    @override_settings(ENVIRONMENT="production", BRIDGE_URL="http://127.0.0.1:9")
+    def test_production_never_reaches_the_bridge(self):
+        with self.assertRaises(Conflict):
+            gateway.adapter_for(self.row)
