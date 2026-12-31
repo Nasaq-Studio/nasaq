@@ -18,16 +18,19 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import gateway, providers, services, usage
+from . import gateway, providers, services, team, usage
 from .adapters import ProviderError
 from .forms import (
+    AgentForm,
     ConfirmForm,
     KeyForm,
     ModelForm,
     NewModelForm,
     NewProviderForm,
+    OrchestratorForm,
     ProviderForm,
     RouteForm,
+    TaskForm,
     to_usd,
 )
 from .models import Call, ModelEntry, Provider, Purpose
@@ -357,3 +360,121 @@ def model(request, pk):
     elif request.method == "POST":
         return HttpResponseBadRequest()
     return portal_page(request, "provider_model.html", entry=entry, form=form)
+
+
+def team_view(request, template, **context):
+    return portal_page(request, template, team=True, **context)
+
+
+@never_cache
+@require_GET
+def team_page(request):
+    lead = team.orchestrator()
+    rows = list(team.agents())
+    for row in rows:
+        row.problem = team.unavailable(row, lead)
+        row.spare_problem = team.fallback_problem(row, lead)
+    return team_view(
+        request,
+        "team.html",
+        lead=lead,
+        lead_problem=team.model_problem(lead.primary),
+        rows=rows,
+    )
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def lead_page(request):
+    lead = team.orchestrator()
+    form = OrchestratorForm(
+        request.POST or None,
+        entries=providers.usable_models(),
+        lead=lead,
+        initial={
+            "primary": lead.primary_id,
+            "max_steps": lead.max_steps,
+            "max_cost": to_usd(lead.max_cost),
+        },
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            team.save_orchestrator(request.user, **form.cleaned_data)
+        except services.Conflict as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "حُفظت إعدادات الـ Orchestrator.")
+            return redirect("team")
+    return team_view(request, "orchestrator.html", form=form)
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def agent_new(request):
+    form = AgentForm(request.POST or None, entries=providers.usable_models())
+    if request.method == "POST" and form.is_valid():
+        try:
+            row = team.save_agent(request.user, **form.cleaned_data)
+        except services.Conflict as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "أُضيف الـ Agent معطّلًا. جرّبه ثم فعّله.")
+            return redirect("agent", pk=row.pk)
+    return team_view(request, "agent.html", form=form)
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def agent_page(request, pk):
+    row = get_object_or_404(team.agents(), pk=pk)
+    action = request.POST.get("action", "") if request.method == "POST" else ""
+    form = AgentForm(
+        request.POST if action == "save" else None,
+        entries=providers.usable_models(),
+        agent=row,
+        initial={
+            "name": row.name,
+            "summary": row.summary,
+            "instructions": row.instructions,
+            "primary": row.primary_id,
+            "fallback": row.fallback_id,
+        },
+    )
+    trial = TaskForm(request.POST if action == "try" else None)
+    answer = None
+    if action == "save" and form.is_valid():
+        try:
+            team.save_agent(request.user, pk, **form.cleaned_data)
+        except services.Conflict as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "حُفظ الـ Agent.")
+            return redirect("agent", pk=pk)
+    elif action == "try" and trial.is_valid():
+        try:
+            answer = team.try_agent(row, trial.cleaned_data["task"])
+        except ProviderError as exc:
+            text = describe(exc.code, row.primary.provider) or "تعذّر إكمال الطلب."
+            trial.add_error(None, text)
+        except (services.Conflict, VaultError) as exc:
+            trial.add_error(None, problem(exc))
+    elif action in ("enable", "disable"):
+        try:
+            team.set_enabled(pk, request.user, action == "enable")
+        except services.Conflict as exc:
+            messages.error(request, str(exc))
+        return redirect("agent", pk=pk)
+    elif request.method == "POST" and action not in ("save", "try"):
+        return HttpResponseBadRequest()
+    lead = team.orchestrator()
+    return team_view(
+        request,
+        "agent.html",
+        row=row,
+        form=form,
+        trial=trial,
+        answer=answer,
+        model_problem=team.model_problem(row.primary),
+        problem=team.unavailable(row, lead),
+        spare_problem=team.fallback_problem(row, lead),
+    )

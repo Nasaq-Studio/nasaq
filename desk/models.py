@@ -209,6 +209,60 @@ class Route(models.Model):
         ]
 
 
+class Agent(models.Model):
+    """A role that the owner wrote, and the model that performs it."""
+
+    name = models.CharField(max_length=60, unique=True)
+    # The orchestrator reads `summary` to choose. The agent reads `instructions`.
+    summary = models.CharField(max_length=200)
+    instructions = models.TextField(max_length=2000)
+    primary = models.ForeignKey(
+        ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    fallback = models.ForeignKey(
+        ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    enabled = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(enabled=False) | Q(primary__isnull=False),
+                name="enabled_agent_has_a_model",
+            ),
+            models.CheckConstraint(
+                condition=Q(fallback=None)
+                | (Q(primary__isnull=False) & ~Q(fallback=models.F("primary"))),
+                name="agent_fallback_differs_from_primary",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Orchestrator(models.Model):
+    """The one model that will divide requests between agents, and its limits."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    primary = models.ForeignKey(
+        ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    max_steps = models.PositiveSmallIntegerField(default=3)
+    max_cost = models.PositiveBigIntegerField(default=500_000)  # For one request.
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(id=1), name="single_orchestrator"),
+            models.CheckConstraint(
+                condition=Q(max_steps__gte=1, max_steps__lte=6),
+                name="orchestrator_steps_in_range",
+            ),
+        ]
+
+
 class Call(models.Model):
     """Usage of one provider request. Never stores prompts or replies."""
 
@@ -223,7 +277,11 @@ class Call(models.Model):
         SUBSCRIPTION = "subscription", "اشتراك"
         LOCAL = "local", "محلي"
 
-    PURPOSES = [*Purpose.choices, ("test", "اختبار الاتصال")]
+    PURPOSES = [
+        *Purpose.choices,
+        ("test", "اختبار الاتصال"),
+        ("agent", "مهمة Agent"),
+    ]
 
     model = models.ForeignKey(
         ModelEntry, on_delete=models.PROTECT, related_name="calls"
@@ -266,6 +324,11 @@ class Event(models.Model):
         PROVIDER_OFF = "provider_off", "تعطيل بروفايدر"
         MODEL_CHANGED = "model_changed", "تعديل موديل"
         ROUTE_CHANGED = "route_changed", "تغيير الموديل المستخدم"
+        AGENT_ADDED = "agent_added", "إضافة Agent"
+        AGENT_CHANGED = "agent_changed", "تعديل Agent"
+        AGENT_ON = "agent_on", "تفعيل Agent"
+        AGENT_OFF = "agent_off", "تعطيل Agent"
+        ORCHESTRATOR_CHANGED = "orchestrator_changed", "تعديل الـ Orchestrator"
 
     kind = models.CharField(max_length=20, choices=Kind)
     actor = models.ForeignKey(
@@ -278,6 +341,7 @@ class Event(models.Model):
     draft = models.ForeignKey(Draft, null=True, on_delete=models.PROTECT)
     fact = models.ForeignKey(Fact, null=True, on_delete=models.PROTECT)
     provider = models.ForeignKey(Provider, null=True, on_delete=models.PROTECT)
+    agent = models.ForeignKey(Agent, null=True, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

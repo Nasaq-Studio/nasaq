@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}الـ Orchestrator{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a href="{% url 'team' %}">→ الفريق</a>
+  <h1>الـ Orchestrator</h1>
+  <section class="panel">
+    <p>هو الموديل الذي سيستقبل الطلب، فيرد بنفسه أو يوزعه على الـ Agents.</p>
+    {% include "form.html" with submit="حفظ الإعدادات" %}
+  </section>
+  <section class="panel">
+    <h2>من يستطيع العمل معه</h2>
+    <p>كلام كل موديل يصل إلى الآخر، لذلك تكون للجميع صلاحية واحدة.</p>
+    <p>الموديل المحلي يعمل مع Agents محليين فقط، والخارجي مع خارجيين فقط. وإذا كان مسموحًا له بملاحظات المشاريع، فيجب أن يكون مسموحًا بها لبروفايدر الـ Agent أيضًا. وإذا لم يكن مسموحًا له، فلن تصل الملاحظات إلى أحد في الطلب.</p>
+  </section>
+</div>
+{% endblock %}

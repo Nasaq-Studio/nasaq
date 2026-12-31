@@ -104,7 +104,7 @@ def _log(kind, provider, actor):
     Event.objects.create(kind=kind, provider=provider, actor=actor)
 
 
-def _save(entry):
+def save_checked(entry):
     try:
         with transaction.atomic():
             entry.save()
@@ -168,7 +168,7 @@ def create(actor, name, kind, *, base_url="", key="", **options):
     provider = Provider(name=name, kind=kind, base_url=base_url, **options)
     if key:
         _seal(provider, key)
-    _save(provider)
+    save_checked(provider)
     _log(Event.Kind.PROVIDER_ADDED, provider, actor)
     return provider
 
@@ -201,7 +201,7 @@ def update(
     ):
         if value is not None:
             setattr(provider, field, value)
-    _save(provider)
+    save_checked(provider)
     _log(Event.Kind.PROVIDER_CHANGED, provider, actor)
     return provider
 
@@ -256,7 +256,7 @@ def save_model(provider_id, actor, identifier, **values):
         setattr(entry, field, value)
     if (entry.input_price, entry.output_price) != old:
         entry.priced_at = timezone.now()
-    _save(entry)
+    save_checked(entry)
     _log(Event.Kind.MODEL_CHANGED, provider, actor)
     return entry
 
