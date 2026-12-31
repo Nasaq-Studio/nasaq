@@ -108,6 +108,11 @@ class StudioTests(TestCase):
         )
         self.send("Remember new information")
         self.project.refresh_from_db()
+        self.assertIn("confidential", context(self.project))
+        services.update_memory(
+            self.project.pk, self.owner, fact_id=self.project.facts.get().pk
+        )
+        self.project.refresh_from_db()
         self.assertNotIn("confidential", context(self.project))
 
     def test_audio_validation_without_model(self):

@@ -17,6 +17,8 @@ class Runtime(models.Model):
 class Project(models.Model):
     name = models.CharField(max_length=100, unique=True)
     memory_version = models.PositiveIntegerField(default=0)
+    # Chat recorded before this memory version may repeat a retired fact.
+    context_version = models.PositiveIntegerField(default=0)
 
     def __str__(self):
         return self.name

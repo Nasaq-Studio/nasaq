@@ -34,7 +34,15 @@ def dl_key():
 
 
 def messages(
-    project, prompt, language, draft, facts, *, cloud=False, share_notes=False
+    project,
+    prompt,
+    language,
+    draft,
+    facts,
+    *,
+    cloud=False,
+    share_notes=False,
+    before=None,
 ):
     locale = "Egyptian Arabic" if language == "ar" else "English"
     role = (
@@ -66,8 +74,10 @@ def messages(
     ]
     # Retiring a fact invalidates the history that might contain its previous text.
     recent = project.turns.filter(
-        memory_version=project.memory_version, kind__in=["chat", "draft"]
+        memory_version__gte=project.context_version, kind__in=["chat", "draft"]
     )
+    if before is not None:
+        recent = recent.filter(pk__lt=before)
     if cloud:
         # Never replay pre-upgrade chat, fallback turns or previously shared
         # note context after the owner turns off sharing.
@@ -89,7 +99,15 @@ def messages(
 
 
 def generate(
-    project, prompt, language, draft, facts, *, cloud=False, share_notes=False
+    project,
+    prompt,
+    language,
+    draft,
+    facts,
+    *,
+    cloud=False,
+    share_notes=False,
+    before=None,
 ):
     payload = {
         "messages": messages(
@@ -100,6 +118,7 @@ def generate(
             facts,
             cloud=cloud,
             share_notes=share_notes,
+            before=before,
         ),
         "temperature": 0.45,
         "max_tokens": 270 if draft else 150,
