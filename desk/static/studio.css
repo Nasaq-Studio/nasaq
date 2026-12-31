@@ -226,6 +226,10 @@ canvas {
   align-items: center;
   color: #d8ceff;
 }
+.routing .unseen {
+  flex-basis: 100%;
+  color: #ffd9a0;
+}
 .routing input {
   accent-color: #bba5ff;
   margin: 0;

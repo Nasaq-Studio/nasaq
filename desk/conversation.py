@@ -6,19 +6,8 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from . import inference, services
+from . import commands, inference, services
 from .models import Brief, Project, Runtime, Turn
-
-REMEMBER = re.compile(r"^(?:remember(?: that)?|تذكر|افتكر)[\s:،,]+(.+)", re.I | re.S)
-DRAFT = re.compile(
-    r"^(?:draft|prepare a draft|write a draft|اكتب مسودة|جهز مسودة)[\s:،,]+(.+)",
-    re.I | re.S,
-)
-STATUS = re.compile(
-    r"^(?:(?:hey )?(?:nasaq|نسق)[,،]? )?(?:status|work status|what(?:'s| is) (?:your status|going on)|what (?:are you|have you been) "
-    r"(?:working on|doing)|what did you do|ماذا تفعل|بتعمل ايه|حالة العمل)(?: (?:now|today|right now|الآن|دلوقتي))?[.!?؟]*$",
-    re.I,
-)
 
 
 def activity(project):
@@ -96,17 +85,16 @@ def reply(
     if previous:
         return previous
     arabic = language == "ar"
-    remember = REMEMBER.match(prompt)
-    draft = DRAFT.match(prompt)
+    note = commands.note_in(prompt)
+    draft = commands.is_draft(prompt)
     source = "workspace"
     facts = []
     brief = None
-    if STATUS.fullmatch(prompt):
+    if commands.is_status(prompt):
         kind = "status"
         answer = status_text(project, arabic)
-    elif remember:
+    elif note is not None:
         kind = "memory"
-        note = remember.group(1).strip().rstrip(".")
         if not note or len(note) > 360:
             raise services.Conflict("memory_length")
         answer = (
@@ -128,7 +116,7 @@ def reply(
                 project,
                 prompt,
                 language,
-                bool(draft),
+                draft,
                 facts,
                 cloud=cloud,
                 share_notes=share_notes,
@@ -138,7 +126,7 @@ def reply(
             if not cloud or str(exc) not in ("unavailable", "unconfigured"):
                 raise
             # One local attempt. Do not retry a cloud request or persist a partial turn.
-            answer = inference.generate(project, prompt, language, bool(draft), facts)
+            answer = inference.generate(project, prompt, language, draft, facts)
             source = "fallback"
 
     with transaction.atomic():

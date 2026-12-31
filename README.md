@@ -14,7 +14,7 @@ Use the last command privately if you need the original password. Open [the stud
 
 1. Click **Listen** to hear the greeting. Use **Talk to Nasaq** for one turn. Allow the microphone and pause to send, or click **Finish turn**. Recording stops after 28 seconds. If the text box already contains a message, the transcript is appended for editing.
 2. **Hands-free** starts a voice conversation and reopens the mic after each spoken reply. Use the square Stop button or Escape to end it. Hiding the tab also stops capture. Stopping playback cannot undo a message or a draft already submitted. The corner button enlarges the character.
-3. Choose **Qwen · Local** to keep the whole exercise on this device. Try `Remember the website is called Moon.` then `What is the website called?` Next try `Draft three acceptance tests for Moon.` Open **Review saved draft** to inspect it. `What are you working on today?` checks the actual project queue. Only explicit commands save notes or create drafts. Everything else is conversational.
+3. Choose **Qwen · Local** to keep the whole exercise on this device. Try `Remember the website is called Moon.` then `What is the website called?` Next try `Draft three acceptance tests for Moon.` Open **Review saved draft** to inspect it. `What are you working on today?` checks the actual project queue. Only explicit commands save notes or create drafts. Everything else is conversational. Everyday Arabic such as `اكتب لي مسودة`, `افتكر إن` and `بتعمل إيه` works too, and a question such as `تذكر اسم الموقع؟` is never saved as a note.
 4. The studio starts in **عربي** and remembers the language you choose. Click **Test voice** below the microphone to hear a sample without sending a message, using the microphone or creating a chat entry. The first Arabic playback loads the voice on the CPU. Choose **EN** for English input and speech through an installed [local browser voice](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesisVoice/localService). **Listen** replays an existing reply. Without WebGL the studio shows a still portrait.
 5. Use **Workspace** for the Arabic project and review screens. The project menu switches the studio history.
 
@@ -30,8 +30,8 @@ The character blinks and uses approximate speech movements driven by text and br
 
 The selector above the character controls typed and spoken turns. This browser remembers your selection when storage is available. With a configured dl key, the first selection is **DeepSeek · Cloud**. Without one the studio starts in **Qwen · Local**. Check the selector before you speak, especially in a new browser. A label beside each saved reply tells you which service produced it.
 
-- **DeepSeek · Cloud** sends text to [dl.new](https://dl.new/free), which routes it to an inference provider. Each request includes the system instructions, your current prompt or speech transcript, and up to four recent cloud exchanges for the current project and memory version. The model is DeepSeek V4.1 Flash 1214. Raw microphone audio stays local. Read the [privacy policy](https://dl.new/privacy) and [plan terms](https://dl.new/terms) before using sensitive data. The free plan has a weekly limit.
-- **Share project notes** starts off. Enabling it includes excerpts of up to five active notes in subsequent cloud requests until you disable it, switch models, reload or change projects. Disabling it also excludes previous cloud turns that used that option. It cannot recall content already sent. Local exchanges and local fallback replies never enter automatic cloud context.
+- **DeepSeek · Cloud** sends text to [dl.new](https://dl.new/free), which routes it to an inference provider. Each request includes the system instructions, your current prompt or speech transcript, and up to four recent cloud exchanges for the current project, recorded since a note was last retired. The model is DeepSeek V4.1 Flash 1214. Raw microphone audio stays local. Read the [privacy policy](https://dl.new/privacy) and [plan terms](https://dl.new/terms) before using sensitive data. The free plan has a weekly limit.
+- **Share project notes** starts off. Enabling it includes excerpts of up to five active notes in subsequent cloud requests until you disable it, switch models, reload or change projects. Disabling it also excludes previous cloud turns that used that option. It cannot recall content already sent. While sharing is off, the studio shows how many saved notes DeepSeek cannot see. Local exchanges and local fallback replies never enter automatic cloud context.
 - **Qwen · Local** uses local inference and active notes. It can use recent project exchanges including earlier cloud replies. Recognized memory and status commands use local database operations in either mode.
 - The app makes one local attempt if a cloud call times out, hits a quota or loses connectivity. The reply then shows **Qwen · Cloud unavailable**. The original cloud request may have reached the provider. Choose local mode explicitly for private text. Activity indicates whether the cloud key is configured, without polling the paid endpoint.
 
@@ -56,7 +56,7 @@ docker compose up -d --no-build --force-recreate --no-deps --wait web
 
 - `client/` contains the 3D rig, microphone and playback code. The web image uses the bundled `desk/static/room.js`. After changing JavaScript run `npm ci`, `npm run build`, then `.\start.ps1`. The model is [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/tree/0943055db6ec570bcef9f2c8b41c9e5467c808f9) Male Adult 04, rendered with [Three.js](https://github.com/mrdoob/three.js). MIT notices are in `desk/static/avatar/`.
 - `ops/models.py` verifies both downloads. [Qwen3 1.7B Q4_K_M](https://huggingface.co/unsloth/Qwen3-1.7B-GGUF) runs on the private [llama.cpp](https://github.com/ggml-org/llama.cpp) service. [Multilingual Whisper base](https://huggingface.co/ggerganov/whisper.cpp) runs through [pywhispercpp](https://github.com/absadiki/pywhispercpp) in the web process. The app processes audio in memory. The text of completed exchanges stays in PostgreSQL.
-- `desk/studio.py` handles authenticated requests. `desk/conversation.py` checks permissions and writes completed exchanges, notes and drafts. `desk/inference.py` uses up to four recent chat or draft exchanges since the latest memory change and excerpts from up to five active notes. The page restores 40 exchanges. Retiring a note does not erase historical records. Keep sensitive data out of this single-owner development instance.
+- `desk/studio.py` handles authenticated requests. `desk/commands.py` recognizes explicit requests. `desk/conversation.py` checks permissions and writes completed exchanges, notes and drafts. `desk/inference.py` uses up to four recent chat or draft exchanges since a note was last retired and excerpts from up to five active notes. The page restores 40 exchanges. Retiring a note does not erase historical records. Keep sensitive data out of this single-owner development instance.
 
 ## مساحة العمل المحلية
 
@@ -88,7 +88,7 @@ docker compose up -d --no-build --wait web worker
 2. أضف معلومة «بيئة الاختبار Ubuntu» واربطها بمصدر «مواصفات التجربة».
 3. اختر «طلب جديد» ثم «توثيق البرمجيات»، واستخدم المرجع `demo-01` والوصف «أحتاج خطوات تثبيت حزمة واختبار نجاحها».
 4. يراجع العامل الطابور كل ثلاث ثوانٍ عند الخمول. تظهر المسودة ومراجعها في صفحة الطلب. افتح «تحرير المسودة» واحفظ تعديلًا قبل اعتماده.
-5. أضف معلومة جديدة من صفحة المشروع قبل قبول المسودة. يمنع التطبيق اعتماد النسخة القديمة ويتيح إعداد نسخة جديدة. احفظ أي تعديلات مهمة قبل إعادة الإعداد.
+5. أضف معلومة جديدة من صفحة المشروع قبل قبول المسودة. يمنع التطبيق اعتماد النسخة القديمة ويتيح إعداد نسخة جديدة. احفظ أي تعديلات مهمة قبل إعادة الإعداد. تُعاد كتابة مسودات الاستوديو بنموذج Qwen المحلي دائمًا، حتى إن كتب DeepSeek النسخة الأولى. تستخدم طلبات لوحة العمل القالب المحلي.
 6. راجع «سجل النشاط». الاعتماد داخلي ونهائي لهذه النسخة. لا يرسل رسالة أو ينشئ التزامًا. لتجربة طلب مختلف استخدم مرجعًا آخر.
 
 ## التشغيل والصيانة
@@ -120,6 +120,7 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 | المسار | المسؤولية |
 |---|---|
 | `desk/identity.py` | اسم الخدمة وإصدار الهوية والإفصاح الثابت |
+| `desk/commands.py` | تمييز أوامر المالك الصريحة بالعربية والإنجليزية |
 | `desk/agent.py` | توليد النص بخطوات محددة دون تشغيل أي مدخل كتعليمات |
 | `desk/models.py` و`desk/migrations/` | بنية البيانات وقيود التفرد وترقيات المخطط |
 | `desk/services.py` | قفل الطلبات، إدارة الذاكرة والإصدارات، القرار وسجل الأحداث في معاملات ذرية |

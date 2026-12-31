@@ -21,6 +21,7 @@ function routeChanged() {
     : 'Qwen · Chat stays on this device';
 }
 routeChanged();
+shareNotes.onchange = display;
 provider.onchange = () => {
   stop();
   routeChanged();
@@ -68,7 +69,21 @@ function subtitles(text) {
   $('caption').textContent = text;
   $('caption').scrollTop = 0;
 }
+function showUnseenNotes() {
+  const count = lastSnapshot?.memory || 0;
+  const unseen = cloud() && !shareNotes.checked && count > 0;
+  $('notesUnseen').hidden = !unseen;
+  const text = unseen
+    ? wording(
+        `DeepSeek can’t see your saved notes (${count}). Turn on Share project notes or use Qwen.`,
+        `ملاحظاتك المحفوظة (${count}) مش واصلة لـ DeepSeek. فعّل Share project notes أو استخدم Qwen.`,
+      )
+    : '';
+  // Rewriting identical text would make screen readers repeat it.
+  if ($('notesUnseen').textContent !== text) $('notesUnseen').textContent = text;
+}
 function display() {
+  showUnseenNotes();
   const phase = state.starting
     ? 'permission'
     : state.listening

@@ -1,4 +1,4 @@
-"""Transactional application boundaries. No HTTP requests, paid APIs or external writes."""
+"""Transactional application boundaries. No paid APIs or external writes."""
 
 import logging
 from datetime import timedelta
@@ -6,7 +6,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from . import agent, identity
+from . import agent, identity, inference
 from .models import Brief, Draft, Event, Fact, Project, Runtime
 
 log = logging.getLogger(__name__)
@@ -58,7 +58,9 @@ def update_memory(project_id, actor, *, fact_id=None, body=None, source=None):
         fact = Fact.objects.create(project=project, body=body, source=source)
         kind = Event.Kind.LEARNED
     project.memory_version += 1
-    project.save(update_fields=["memory_version"])
+    if kind == Event.Kind.RETIRED:
+        project.context_version = project.memory_version
+    project.save(update_fields=["memory_version", "context_version"])
     Event.objects.create(kind=kind, project=project, fact=fact, actor=actor)
 
 
@@ -94,8 +96,17 @@ def record_draft(brief, project, body, facts, *, actor=None):
     )
 
 
+def _fail(brief, project, error):
+    # Do not log potentially sensitive user input or continuously retry bad jobs.
+    log.error("Draft generation failed for %s (%s)", brief.pk, type(error).__name__)
+    brief.state = Brief.State.FAILED
+    brief.save(update_fields=["state"])
+    Event.objects.create(kind=Event.Kind.FAILED, project=project, brief=brief)
+
+
 @transaction.atomic
-def step():
+def _next_brief():
+    """Finish a template draft here, or return the inputs of a model draft."""
     # The lock serializes the pause gate and this short, local-only step.
     gate = Runtime.objects.select_for_update().get(pk=1)
     now = timezone.now()
@@ -103,7 +114,7 @@ def step():
         gate.heartbeat = now
         gate.save(update_fields=["heartbeat"])
     if gate.paused:
-        return False
+        return False, None
     brief = (
         Brief.objects.select_for_update(skip_locked=True)
         .filter(state=Brief.State.QUEUED)
@@ -111,20 +122,55 @@ def step():
         .first()
     )
     if not brief:
-        return False
+        return False, None
     project = Project.objects.select_for_update().get(pk=brief.project_id)
     facts = list(project.facts.filter(active=True)[:5])
+    turn = brief.turn_set.first()
+    if turn:
+        return True, (brief, project, facts, turn)
     try:
         body = agent.compose(brief, facts)
     except Exception as error:
-        # Do not log potentially sensitive user input or continuously retry bad jobs.
-        log.error("Draft generation failed for %s (%s)", brief.pk, type(error).__name__)
-        brief.state = Brief.State.FAILED
-        brief.save(update_fields=["state"])
-        Event.objects.create(kind=Event.Kind.FAILED, project=project, brief=brief)
+        _fail(brief, project, error)
     else:
         record_draft(brief, project, body, facts)
+    return True, None
+
+
+@transaction.atomic
+def _save_model_draft(brief, project, facts, body, error):
+    gate = Runtime.objects.select_for_update().get(pk=1)
+    gate.heartbeat = timezone.now()
+    gate.save(update_fields=["heartbeat"])
+    current = Brief.objects.select_for_update().get(pk=brief.pk)
+    if gate.paused or current.state != Brief.State.QUEUED:
+        return False
+    latest = Project.objects.select_for_update().get(pk=project.pk)
+    if latest.memory_version != project.memory_version:
+        return True  # Still queued. The next step uses the current notes.
+    if error:
+        _fail(current, latest, error)
+    else:
+        record_draft(current, latest, body, facts)
     return True
+
+
+def step():
+    worked, job = _next_brief()
+    if not job:
+        return worked
+    # A studio draft was written by a model, so rewrite it with one. Always use the
+    # local model: queued work has no consent to send text to a cloud provider.
+    # Never hold a transaction or lock across network I/O.
+    brief, project, facts, turn = job
+    body = error = None
+    try:
+        body = inference.generate(
+            project, turn.prompt, turn.language, True, facts, before=turn.pk
+        )
+    except inference.InferenceError as exc:
+        error = exc
+    return _save_model_draft(brief, project, facts, body, error)
 
 
 def is_stale(draft, project):
