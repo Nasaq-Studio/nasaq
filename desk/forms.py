@@ -104,7 +104,8 @@ class ProviderForm(forms.Form):
     monthly_limit = UsdField(
         places=2,
         label="حد الصرف الشهري بالدولار",
-        help_text="يُحفظ الآن ولا يوقف النداءات بعد.",
+        help_text="يتوقف النداء قبل إرساله إذا كانت تكلفته القصوى قد تتجاوز الحد. "
+        "يبدأ العد من جديد أول كل شهر. الصفر يوقف كل نداء له سعر.",
     )
     share_notes = forms.BooleanField(
         label="السماح بإرسال ملاحظات المشاريع إليه",
@@ -168,7 +169,7 @@ class ModelForm(forms.Form):
     input_price = UsdField(
         label="سعر الإدخال لكل مليون رمز بالدولار",
         required=False,
-        help_text="من صفحة أسعار البروفايدر. اتركه فارغًا إذا كنت لا تعرفه.",
+        help_text="من صفحة أسعار البروفايدر. دون سعر الإدخال والإخراج لا يعمل حد الصرف.",
     )
     output_price = UsdField(label="سعر الإخراج لكل مليون رمز بالدولار", required=False)
     max_output = forms.IntegerField(

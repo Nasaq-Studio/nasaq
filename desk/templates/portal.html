@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% load usd %}
 {% block title %}البروفايدرز{% endblock %}
 {% block content %}
 <div class="line">
   <h1>البروفايدرز</h1>
-  <a class="button" href="{% url 'provider-new' %}">＋ إضافة بروفايدر</a>
+  <span class="actions"><a href="{% url 'usage' %}">الاستهلاك</a>
+  <a class="button" href="{% url 'provider-new' %}">＋ إضافة بروفايدر</a></span>
 </div>
 <p><span class="tag">{% if production %}بيئة الإنتاج{% else %}بيئة التطوير{% endif %}</span></p>
 <section class="panel">
@@ -19,8 +21,10 @@
 <section class="panel providers">
   {% for row in rows %}
   <a class="row line" href="{% url 'provider' row.pk %}">
-    <span><strong><bdi>{{ row }}</bdi></strong><small>{{ row.get_kind_display }} · موديلات مفعّلة: {{ row.active_models }}</small></span>
+    <span><strong><bdi>{{ row }}</bdi></strong><small>{{ row.get_kind_display }} · موديلات مفعّلة: {{ row.active_models }}{% if not row.is_subscription %} · صرف الشهر: <bdi>${{ row.spent|usd }}</bdi> من <bdi>${{ row.monthly_limit|usd }}</bdi>{% endif %}</small></span>
     <span>
+      {% if row.capped %}<span class="tag failed">وصل إلى حد الصرف</span>{% elif row.near_cap %}<span class="tag review">اقترب من حد الصرف</span>{% endif %}
+      {% if row.uncapped %}<span class="tag review">موديل دون سعر</span>{% endif %}
       {% if row.problem %}<span class="tag failed">فشل آخر اختبار</span>{% elif row.test_ok %}<span class="tag accepted">نجح آخر اختبار</span>{% else %}<span class="tag review">لم يُختبر</span>{% endif %}
       <span class="tag {% if row.enabled %}accepted{% endif %}">{% if row.enabled %}مفعّل{% else %}معطّل{% endif %}</span>
     </span>

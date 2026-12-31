@@ -221,11 +221,14 @@ class Call(models.Model):
     class Billing(models.TextChoices):
         API = "api", "API"
         SUBSCRIPTION = "subscription", "اشتراك"
+        LOCAL = "local", "محلي"
+
+    PURPOSES = [*Purpose.choices, ("test", "اختبار الاتصال")]
 
     model = models.ForeignKey(
         ModelEntry, on_delete=models.PROTECT, related_name="calls"
     )
-    purpose = models.CharField(max_length=12, choices=Purpose)
+    purpose = models.CharField(max_length=12, choices=PURPOSES)
     state = models.CharField(max_length=12, choices=State, default=State.RESERVED)
     billing = models.CharField(max_length=12, choices=Billing)
     error = models.CharField(max_length=20, blank=True)

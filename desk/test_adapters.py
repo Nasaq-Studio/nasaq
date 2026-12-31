@@ -116,7 +116,8 @@ class Shared:
         ):
             with self.subTest(status):
                 body = {"error": {"type": "x", "message": f"echo {KEY}"}}
-                self.fails(code, status=status, body=body)
+                lost = status == 504  # The work may still have been billed.
+                self.fails(code, status=status, body=body, lost=lost)
 
     def test_redirect_is_not_followed(self):
         with server(body=self.answer()) as (target, reached):

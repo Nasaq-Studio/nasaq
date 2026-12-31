@@ -251,7 +251,7 @@ class RoutingTests(TestCase):
         entry = ModelEntry.objects.select_related("provider").get(pk=self.local.pk)
         with (
             patch("desk.gateway.adapter_for", return_value=Mock(generate=slow)),
-            patch("desk.gateway._record"),
+            patch("desk.gateway.usage"),
         ):
 
             def first():
