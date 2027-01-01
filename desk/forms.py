@@ -112,7 +112,7 @@ class ProviderForm(forms.Form):
     share_notes = forms.BooleanField(
         label="السماح بإرسال ملاحظات المشاريع إليه",
         required=False,
-        help_text="عند التفعيل يصل إليه مقتطف من أحدث خمس ملاحظات في المشروع مع كل رسالة.",
+        help_text="عند التفعيل تصل إليه ملاحظات المشروع والملاحظات العامة مع كل رسالة، حتى 16 كيلوبايت.",
     )
 
     def __init__(self, *args, custom_url, subscription=False, **kwargs):
@@ -260,6 +260,21 @@ class OrchestratorForm(forms.Form):
     def __init__(self, *args, entries, lead, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["primary"].queryset = model_rows(entries, lead.primary)
+
+
+class SuggesterForm(forms.Form):
+    primary = ModelChoice(
+        None,
+        label="الموديل",
+        empty_label="دون موديل",
+        required=False,
+        help_text="ليس شرطًا أن يكون موديل المحادثة. رسائلك تصل إلى بروفايدره.",
+    )
+    enabled = forms.BooleanField(label="اقترح ملاحظات من رسائلي", required=False)
+
+    def __init__(self, *args, entries, current, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["primary"].queryset = model_rows(entries, current)
 
 
 def plain_name(value):

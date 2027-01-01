@@ -87,6 +87,7 @@
           <div>Notes<strong id="memory">—</strong></div>
         </div>
         <h3>Latest request</h3><a id="latest">No requests yet</a>
+        <a id="suggested" href="{% url 'memory' project.pk %}#suggestions" hidden></a>
         <a href="{% url 'memory' project.pk %}">Manage this project's memory ↗</a>
         <a href="{% url 'events' %}">Open full activity log ↗</a>
         <a href="{% url 'portal' %}">Manage AI models ↗</a>

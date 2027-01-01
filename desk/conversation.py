@@ -5,7 +5,7 @@ import re
 from django.db import transaction
 
 from . import commands, delegation, identity, inference, memory, services
-from .models import Brief, Project, Run, Runtime, Step, Turn
+from .models import Brief, Project, Run, Runtime, Step, Suggestion, Turn
 
 
 def activity(project):
@@ -17,6 +17,7 @@ def activity(project):
         "queued": project.briefs.filter(state=Brief.State.QUEUED).count(),
         "review": project.briefs.filter(state=Brief.State.REVIEW).count(),
         "memory": memory.notes(project).count(),
+        "suggested": project.suggestions.filter(state=Suggestion.State.WAITING).count(),
         "latest": {
             "id": latest.pk,
             "reference": latest.reference,

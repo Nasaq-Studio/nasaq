@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from . import agent, identity, inference, memory, team
 from .errors import Conflict
-from .models import Brief, Draft, Event, Fact, Project, Run, Runtime, Step
+from .models import Brief, Call, Draft, Event, Fact, Project, Run, Runtime, Step
 
 log = logging.getLogger(__name__)
 
@@ -209,13 +209,18 @@ def step():
 
 
 def worker_online():
-    """One team step can take longer than the usual time between heartbeats."""
+    """One call of the worker can take longer than the time between heartbeats."""
     now = timezone.now()
     beat = Runtime.objects.get(pk=1).heartbeat
     if beat and beat > now - timedelta(seconds=45):
         return True
     recent = now - timedelta(minutes=5)
-    return Step.objects.filter(state=Step.State.RUNNING, started_at__gt=recent).exists()
+    return (
+        Step.objects.filter(state=Step.State.RUNNING, started_at__gt=recent).exists()
+        or Call.objects.filter(
+            purpose="suggest", state=Call.State.RESERVED, created_at__gt=recent
+        ).exists()
+    )
 
 
 def is_stale(draft, project):

@@ -42,6 +42,7 @@ Changes apply to the next message, without a restart. The selector above the cha
 - Your active notes for that project and the general ones, up to 16 KB, only if you allowed that provider to see notes. This starts off. Turning it off also excludes earlier replies that were written with notes. It cannot recall what was already sent.
 - Exchanges answered by a model on a private address are never sent to an outside provider. If you choose an outside provider as the fallback of a local model, it does receive your new message.
 - Refreshing a studio draft sends its request to the current draft model.
+- **Suggested notes** are off until you choose a model for them at `/admin/suggestions/`. After 10 quiet minutes the worker sends your new messages, without the replies, in one call. Each message is read once, and nothing written before you turned it on is read. The rules above apply, and messages that look like they hold a password, key, phone or card number are skipped. That check cannot catch everything. A suggestion reaches no model until you save it on the project's page.
 
 The fallback runs once, when the main model times out, cannot be reached or is rate limited. It does not run after a rejected key, an empty balance or a refusal, so those problems stay visible. The first request may still have reached and been billed by the main provider. A model picked in the studio has no fallback.
 
@@ -180,6 +181,7 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 | `desk/models.py` و`desk/migrations/` | بنية البيانات وقيود التفرد وترقيات المخطط |
 | `desk/services.py` | قفل الطلبات، إدارة الذاكرة والإصدارات، القرار وسجل الأحداث في معاملات ذرية |
 | `desk/memory.py` | اختيار الملاحظات التي تصل إلى كل موديل، والبحث فيها |
+| `desk/suggestions.py` | قراءة رسائل المالك الجديدة واقتراح ملاحظات تنتظر موافقته |
 | `desk/management/commands/` | تهيئة المالك وأمر العامل |
 | `desk/providers.py` و`desk/vault.py` | إعدادات البروفايدرز وقاعدة البيئة وتشفير المفاتيح |
 | `desk/adapters.py` و`desk/gateway.py` | الاتصال بالبروفايدرز وتوحيد الردود والأخطاء وتسجيل الاستهلاك |

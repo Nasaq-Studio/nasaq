@@ -7,10 +7,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import delegation, identity, memory, services, usage
+from . import delegation, identity, memory, services, suggestions, usage
 from .errors import describe
 from .forms import BriefForm, FactForm, ProjectForm, ReviewForm
-from .models import Brief, Event, Fact, Project, Run, Runtime
+from .models import Brief, Event, Fact, Project, Run, Runtime, Suggestion
 
 
 @login_not_required
@@ -99,7 +99,36 @@ def project_memory(request, pk=None):
         room=memory.OUTSIDE_BYTES,
         local_room=memory.LOCAL_BYTES,
         fits_locally=used <= memory.LOCAL_BYTES,
+        suggested=suggestions.waiting(project).select_related("turn")
+        if project
+        else (),
+        suggester=suggestions.settings(),
     )
+
+
+@require_POST
+def suggestion(request, pk):
+    row = get_object_or_404(Suggestion, pk=pk)
+    action = request.POST.get("action")
+    if action not in ("save", "ignore"):
+        return HttpResponseBadRequest()
+    body = request.POST.get("body", row.body)
+    form = FactForm({"body": body, "source": row.source})
+    try:
+        if action == "save" and not form.is_valid():
+            raise services.Conflict("لم يُحفظ الاقتراح. اكتب الملاحظة في 360 حرفًا.")
+        suggestions.decide(
+            pk,
+            request.user,
+            action,
+            form.cleaned_data["body"] if action == "save" else "",
+        )
+    except services.Conflict as exc:
+        messages.error(request, str(exc))
+    else:
+        text = "حُفظت الملاحظة." if action == "save" else "تم تجاهل الاقتراح."
+        messages.success(request, text)
+    return redirect("memory", pk=row.project_id)
 
 
 @require_POST
