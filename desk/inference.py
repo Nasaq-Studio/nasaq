@@ -6,13 +6,15 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from threading import Lock
 
-from . import gateway, identity, providers, team
+from . import gateway, identity, memory, providers, team
 from .adapters import ProviderError
 from .models import Purpose
 from .vault import VaultError
 
 # Only these mean that another model may succeed. A bad key or a refusal must be seen.
 TRY_FALLBACK = frozenset({"timeout", "unavailable", "rate_limited", "bridge"})
+LOCAL_BYTES = 5600  # The whole request to a local model.
+HISTORY_BYTES = 12_000  # Recent conversation for an outside provider.
 voice_lock = Lock()
 
 
@@ -82,9 +84,12 @@ def messages(
     share_notes=True,
     before=None,
 ):
-    """Build the system text and messages that one provider is allowed to see."""
+    """Build the system text and messages that one provider is allowed to see.
+
+    `facts` were already selected for this provider's room.
+    """
     persona = identity.current()
-    notes = [fact.body[:220] for fact in facts] if share_notes else []
+    notes = [fact.body for fact in facts] if share_notes else []
     system = instructions(persona, language, draft)
     system += "\nProject notes: " + json.dumps(notes, ensure_ascii=False)
     result = []
@@ -100,22 +105,19 @@ def messages(
     if not share_notes:
         # A reply written with notes can repeat them.
         recent = recent.filter(shared_notes=False)
-    for turn in reversed(list(recent[:4])):
+    turns, prompt_size, reply_size = (4, 240, 340) if on_device else (12, 1200, 1200)
+    for turn in reversed(list(recent[:turns])):
         result.extend(
             [
-                {"role": "user", "content": turn.prompt[:240]},
-                {"role": "assistant", "content": turn.reply[:340]},
+                {"role": "user", "content": turn.prompt[:prompt_size]},
+                {"role": "assistant", "content": turn.reply[:reply_size]},
             ]
         )
     result.append({"role": "user", "content": prompt})
-    # Keep UTF-8-heavy inputs small even when the user switches scripts. A local model
-    # has a small context, so there a long persona leaves less room for earlier turns.
-    limit = 5600 if on_device else 5600 + len(identity.prompt(persona).encode())
-    while (
-        len(result) > 1
-        and len(system.encode()) + sum(len(x["content"].encode()) for x in result)
-        > limit
-    ):
+    # Count bytes, because Arabic takes more room than its length suggests. A local
+    # model has one small context for everything, so long notes shorten the history.
+    room = LOCAL_BYTES - len(system.encode()) if on_device else HISTORY_BYTES
+    while len(result) > 1 and sum(len(x["content"].encode()) for x in result) > room:
         del result[:2]
     return system, result
 
@@ -124,6 +126,7 @@ def _ask(entry, purpose, project, prompt, language, draft, facts, before):
     """Make one attempt with only the context that this provider may see."""
     provider = entry.provider
     on_device = providers.on_device(provider)
+    facts = memory.select(facts, prompt, on_device) if provider.share_notes else ()
     system, turns = messages(
         project,
         prompt,
@@ -146,7 +149,7 @@ def _ask(entry, purpose, project, prompt, language, draft, facts, before):
         reply.text,
         entry.title,
         on_device,
-        facts=tuple(facts) if provider.share_notes else (),
+        facts=facts,
     )
 
 

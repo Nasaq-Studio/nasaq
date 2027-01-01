@@ -35,7 +35,7 @@ _STATUS = (
 APP = ("نسق", "nasaq")  # Always understood, whatever the persona's name is.
 
 
-def _normalize(text):
+def normalize(text):
     """Fold spelling variants. Also map each kept character to its original index."""
     kept = [
         (char, index)
@@ -48,23 +48,23 @@ def _normalize(text):
 
 @lru_cache(maxsize=32)
 def _compiled(pattern, names):
-    folded = {_normalize(name)[0].strip() for name in (*APP, *names)} - {""}
+    folded = {normalize(name)[0].strip() for name in (*APP, *names)} - {""}
     # The longest first, so that one name can begin with another.
     options = "|".join(re.escape(x) for x in sorted(folded, key=len, reverse=True))
     return re.compile(pattern.replace("NAMES", options), re.I | re.S)
 
 
 def is_status(prompt, names=()):
-    return bool(_compiled(_STATUS, names).fullmatch(_normalize(prompt)[0]))
+    return bool(_compiled(_STATUS, names).fullmatch(normalize(prompt)[0]))
 
 
 def is_draft(prompt, names=()):
-    return bool(_compiled(_DRAFT, names).fullmatch(_normalize(prompt)[0]))
+    return bool(_compiled(_DRAFT, names).fullmatch(normalize(prompt)[0]))
 
 
 def note_in(prompt, names=()):
     """Return the note exactly as written, or None. A question is never a note."""
-    folded, positions = _normalize(prompt)
+    folded, positions = normalize(prompt)
     match = _compiled(_REMEMBER, names).fullmatch(folded)
     if not match or folded.rstrip(" .!").endswith(("?", "؟")):
         return None

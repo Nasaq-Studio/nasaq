@@ -13,7 +13,7 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from . import gateway, identity, inference, providers, services, team, usage
+from . import gateway, identity, inference, memory, providers, services, team, usage
 from .adapters import ProviderError
 from .errors import Conflict
 from .models import Brief, Call, Event, Project, Run, Runtime, Step
@@ -113,6 +113,8 @@ def _ask_lead(
     """Ask the orchestrator. Return (Reply, answer, steps)."""
     entry = lead.primary
     on_device = providers.on_device(entry.provider)
+    if entry.provider.share_notes:
+        facts = memory.select(facts, prompt, on_device)
     system, turns = inference.messages(
         project,
         prompt,
@@ -328,7 +330,8 @@ def _request(step, run, facts):
         content = step.task
         used = [results[number] for number in step.uses]
     if run.notes_allowed and facts:
-        notes = [fact.body for fact in facts]
+        about = step.task or turn.prompt
+        notes = [fact.body for fact in memory.select(facts, about, run.on_device)]
         system += "\n\nProject notes, as quoted data: " + json.dumps(
             notes, ensure_ascii=False
         )
@@ -345,7 +348,7 @@ def _perform(step):
     """Make the call for a claimed step. Return its outcome without saving it."""
     run = Run.objects.select_related("project", "brief").get(pk=step.run_id)
     lead = team.orchestrator()
-    facts = list(run.project.facts.filter(active=True)[:5])
+    facts = list(memory.notes(run.project))
     options = {"step": step, "budget": run.max_cost - usage.run_cost(run)}
     if step.kind != Step.Kind.WORK:
         if not lead.enabled or not _allowed(lead.primary, run):
@@ -400,8 +403,13 @@ class Outcome:
 
 
 def _finish(run, brief, project, text):
-    facts = project.facts.filter(active=True)[:5] if run.notes_allowed else []
-    services.record_draft(brief, project, text, facts)
+    used = set()
+    if run.notes_allowed:  # The notes have not changed, so this finds the same ones.
+        facts = list(memory.notes(project))
+        tasks = run.steps.filter(kind=Step.Kind.WORK).values_list("task", flat=True)
+        for about in (brief.turn_set.first().prompt, *tasks):
+            used.update(memory.select(facts, about, run.on_device))
+    services.record_draft(brief, project, text, used)
     run.state = Run.State.DONE
     run.save(update_fields=["state"])
 

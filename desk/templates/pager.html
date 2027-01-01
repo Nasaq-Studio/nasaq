@@ -1,7 +1,7 @@
 {% if rows.has_other_pages %}
 <div class="line">
-  {% if rows.has_previous %}<a href="?{% if month %}month={{ month|date:'Y-m' }}{% else %}state={{ state }}{% endif %}&page={{ rows.previous_page_number }}">السابق</a>{% endif %}
+  {% if rows.has_previous %}<a href="?{% if month %}month={{ month|date:'Y-m' }}{% elif q is not None %}q={{ q|urlencode }}{% else %}state={{ state }}{% endif %}&page={{ rows.previous_page_number }}">السابق</a>{% endif %}
   <span>{{ rows.number }} من {{ rows.paginator.num_pages }}</span>
-  {% if rows.has_next %}<a href="?{% if month %}month={{ month|date:'Y-m' }}{% else %}state={{ state }}{% endif %}&page={{ rows.next_page_number }}">التالي</a>{% endif %}
+  {% if rows.has_next %}<a href="?{% if month %}month={{ month|date:'Y-m' }}{% elif q is not None %}q={{ q|urlencode }}{% else %}state={{ state }}{% endif %}&page={{ rows.next_page_number }}">التالي</a>{% endif %}
 </div>
 {% endif %}

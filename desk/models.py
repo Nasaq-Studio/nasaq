@@ -25,10 +25,16 @@ class Project(models.Model):
 
 
 class Fact(models.Model):
-    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="facts")
+    """One note. Its text never changes: an edit retires it and adds another."""
+
+    # Empty for a note that belongs to every project.
+    project = models.ForeignKey(
+        Project, null=True, on_delete=models.PROTECT, related_name="facts"
+    )
     body = models.CharField(max_length=360)
     source = models.CharField(max_length=140)
     active = models.BooleanField(default=True)
+    pinned = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -37,6 +43,7 @@ class Fact(models.Model):
             models.UniqueConstraint(
                 fields=["project", "body"],
                 condition=Q(active=True),
+                nulls_distinct=False,
                 name="unique_live_fact",
             )
         ]
