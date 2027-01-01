@@ -1,4 +1,4 @@
-"""Synthesize a short Arabic phrase locally, without writing text or audio to disk."""
+"""The Arabic voice on this device. It writes neither text nor audio to disk."""
 
 import io
 import re
@@ -33,7 +33,8 @@ def synthesize(text):
     phrase = " ".join(phrase.split())
     if not any(char.isalnum() for char in phrase):
         raise SpeechError("invalid")
-    if not _lock.acquire(timeout=2):
+    # The first phrase also loads the voice, which takes several seconds.
+    if not _lock.acquire(timeout=12):
         raise SpeechError("busy")
     try:
         data = io.BytesIO()

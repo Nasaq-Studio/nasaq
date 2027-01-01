@@ -128,8 +128,10 @@ class Provider(models.Model):
         OPENAI_COMPATIBLE = "openai_compatible", "OpenAI-compatible API"
         CLAUDE_CLI = "claude_cli", "اشتراك Claude Code"
         CODEX_CLI = "codex_cli", "اشتراك Codex"
+        AZURE_SPEECH = "azure_speech", "Azure Speech"
 
     SUBSCRIPTIONS = frozenset({Kind.CLAUDE_CLI, Kind.CODEX_CLI})
+    WITH_ADDRESS = frozenset({Kind.OPENAI_COMPATIBLE, Kind.AZURE_SPEECH})
 
     name = models.CharField(max_length=60, unique=True)
     kind = models.CharField(max_length=20, choices=Kind)
@@ -148,9 +150,11 @@ class Provider(models.Model):
         ordering = ["name"]
         constraints = [
             models.CheckConstraint(
-                condition=(Q(kind="openai_compatible") & ~Q(base_url=""))
-                | (~Q(kind="openai_compatible") & Q(base_url="")),
-                name="custom_url_only_when_compatible",
+                condition=(
+                    Q(kind__in=["openai_compatible", "azure_speech"]) & ~Q(base_url="")
+                )
+                | (~Q(kind__in=["openai_compatible", "azure_speech"]) & Q(base_url="")),
+                name="address_only_for_some_kinds",
             ),
             models.CheckConstraint(
                 condition=~Q(kind__in=["claude_cli", "codex_cli"]) | Q(sealed_key=""),
@@ -164,6 +168,11 @@ class Provider(models.Model):
     @property
     def is_subscription(self):
         return self.kind in self.SUBSCRIPTIONS
+
+    @property
+    def is_speech(self):
+        """It reads text aloud. Its models are voices, priced per character."""
+        return self.kind == self.Kind.AZURE_SPEECH
 
 
 class ModelEntry(models.Model):
@@ -194,6 +203,25 @@ class ModelEntry(models.Model):
     @property
     def title(self):
         return f"{self.provider} · {self}"
+
+
+class Voice(models.Model):
+    """The voice that reads one language. Without a model, the one on this device."""
+
+    LANGUAGES = [("ar", "العربية"), ("en", "الإنجليزية")]
+
+    language = models.CharField(max_length=2, choices=LANGUAGES, primary_key=True)
+    entry = models.ForeignKey(
+        ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    speed = models.SmallIntegerField(default=0)  # Percent faster or slower.
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(speed__gte=-50, speed__lte=50), name="voice_speed_in_range"
+            )
+        ]
 
 
 class Purpose(models.TextChoices):
@@ -373,6 +401,7 @@ class Call(models.Model):
         ("plan", "الـ Orchestrator"),
         ("combine", "تجميع النتائج"),
         ("suggest", "اقتراح الملاحظات"),
+        ("speak", "نطق الردود"),
     ]
 
     model = models.ForeignKey(
@@ -385,6 +414,7 @@ class Call(models.Model):
     state = models.CharField(max_length=12, choices=State, default=State.RESERVED)
     billing = models.CharField(max_length=12, choices=Billing)
     error = models.CharField(max_length=20, blank=True)
+    # For a voice, the characters that it was sent.
     input_tokens = models.PositiveIntegerField(null=True)
     output_tokens = models.PositiveIntegerField(null=True)
     reserved_cost = models.PositiveBigIntegerField(default=0)
@@ -507,6 +537,7 @@ class Event(models.Model):
         ORCHESTRATOR_CHANGED = "orchestrator_changed", "تعديل الـ Orchestrator"
         PERSONA_PUBLISHED = "persona_published", "نشر شخصية"
         SUGGESTER_CHANGED = "suggester_changed", "تعديل اقتراح الملاحظات"
+        VOICE_CHANGED = "voice_changed", "تغيير الصوت"
 
     kind = models.CharField(max_length=20, choices=Kind)
     actor = models.ForeignKey(

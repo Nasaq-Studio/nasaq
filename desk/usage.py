@@ -14,7 +14,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from . import providers
-from .adapters import ProviderError
+from .adapters import ProviderError, SpeechRequest
 from .models import Call, Provider
 
 MILLION = 1_000_000
@@ -65,6 +65,8 @@ def billing(entry):
 
 
 def highest_cost(entry, request):
+    if isinstance(request, SpeechRequest):
+        return price(entry, request.characters, 0)  # Known before it is sent.
     # A token holds at least one byte. Add room for the format around each message.
     texts = [request.system, *(turn["content"] for turn in request.messages)]
     tokens_in = sum(len(text.encode()) + 20 for text in texts) + 100

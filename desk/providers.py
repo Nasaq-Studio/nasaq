@@ -13,6 +13,7 @@ from . import vault
 from .errors import Conflict
 from .models import Event, ModelEntry, Provider, Route
 
+AZURE_HOST = ".tts.speech.microsoft.com"
 LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
 
 
@@ -65,6 +66,20 @@ def clean_url(value):
     if parts.scheme == "http" and not is_local(value):
         raise Conflict("العناوين الخارجية تتطلب HTTPS.")
     return value
+
+
+def clean_address(kind, value):
+    """An Azure resource is known by its region, so its host is never typed."""
+    if kind == Provider.Kind.AZURE_SPEECH:
+        region = value.strip().lower()
+        if not re.fullmatch(r"[a-z][a-z0-9]{3,29}", region):
+            raise Conflict("اكتب المنطقة كما تظهر في Azure، مثل westeurope.")
+        return f"https://{region}{AZURE_HOST}"
+    return clean_url(value)
+
+
+def region(provider):
+    return (urlsplit(provider.base_url).hostname or "").split(".")[0]
 
 
 def clean_key(value):
@@ -146,10 +161,11 @@ def usable(entry):
 
 
 def usable_models():
+    """Models that write text. voices.py offers the ones that speak."""
     rows = ModelEntry.objects.select_related("provider").order_by(
         "provider__name", "identifier"
     )
-    return [entry for entry in rows if usable(entry)]
+    return [e for e in rows if usable(e) and not e.provider.is_speech]
 
 
 def routes():
@@ -161,8 +177,8 @@ def routes():
 @transaction.atomic
 def create(actor, name, kind, *, base_url="", key="", **options):
     """New providers start disabled."""
-    if kind == Provider.Kind.OPENAI_COMPATIBLE:
-        base_url = clean_url(base_url)
+    if kind in Provider.WITH_ADDRESS:
+        base_url = clean_address(kind, base_url)
     elif base_url:
         raise Conflict("هذا النوع لا يقبل عنوانًا مخصصًا.")
     provider = Provider(name=name, kind=kind, base_url=base_url, **options)
@@ -185,9 +201,9 @@ def update(
 ):
     provider = Provider.objects.select_for_update().get(pk=provider_id)
     if base_url is not None:
-        if provider.kind != Provider.Kind.OPENAI_COMPATIBLE:
+        if provider.kind not in Provider.WITH_ADDRESS:
             raise Conflict("هذا النوع لا يقبل عنوانًا مخصصًا.")
-        base_url = clean_url(base_url)
+        base_url = clean_address(provider.kind, base_url)
         if base_url != provider.base_url:
             # The owner gave this key to the old host and must enter it again.
             provider.base_url = base_url

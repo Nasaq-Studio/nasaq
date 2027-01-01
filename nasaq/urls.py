@@ -27,6 +27,7 @@ urlpatterns = [
     path("admin/", portal.index, name="portal"),
     path("admin/usage/", portal.usage_page, name="usage"),
     path("admin/persona/", portal.persona_page, name="persona"),
+    path("admin/voice/", portal.voice_page, name="voice"),
     path("admin/suggestions/", portal.suggester_page, name="suggester"),
     path("admin/agents/", portal.team_page, name="team"),
     path("admin/agents/new/", portal.agent_new, name="agent-new"),

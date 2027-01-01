@@ -2,9 +2,11 @@
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from time import monotonic
 from urllib.parse import urlsplit
+from xml.sax.saxutils import escape, quoteattr
 
 import anthropic
 import httpx2
@@ -46,6 +48,43 @@ class Reply:
     output_tokens: int | None = None
     request_id: str = ""
     call_id: int | None = None  # Our own usage record, added by the gateway.
+
+
+@dataclass(frozen=True)
+class SpeechRequest:
+    """One short phrase for one voice. `speed` is a percentage."""
+
+    text: str
+    voice: str
+    speed: int = 0
+    timeout: float = 15
+
+    @property
+    def body(self):
+        # XML has no form for control characters, even escaped ones.
+        text = "".join(
+            c if unicodedata.category(c)[0] != "C" else " " for c in self.text
+        )
+        text = escape(text)
+        if self.speed:
+            text = f'<prosody rate="{self.speed:+d}%">{text}</prosody>'
+        return text
+
+    @property
+    def characters(self):
+        """What Azure bills: everything inside the voice tag. CJK counts twice."""
+        return len(self.body) + len(
+            re.findall(r"[\u3400-\u9fff\uf900-\ufaff]", self.body)
+        )
+
+
+@dataclass(frozen=True)
+class Audio:
+    data: bytes  # A WAV file.
+    input_tokens: int  # Billed characters.
+    output_tokens: int = 0
+    request_id: str = ""
+    call_id: int | None = None
 
 
 class ProviderError(Exception):
@@ -161,7 +200,9 @@ def _count(value):
     return value if type(value) is int and value >= 0 else None
 
 
-class OpenAICompatibleAdapter:
+class HttpAdapter:
+    """One address and its key. Redirects, proxies and private answers are refused."""
+
     def __init__(self, key, base_url):
         self.base_url = base_url
         self.headers = {"Accept-Encoding": "identity"}
@@ -176,7 +217,8 @@ class OpenAICompatibleAdapter:
             session.mount("https://", _PublicAdapter())
         return session
 
-    def _call(self, method, path, timeout, payload=None):
+    def _exchange(self, method, path, timeout, **content):
+        """Send one request and return the response with its whole body."""
         deadline = monotonic() + timeout
         try:
             with (
@@ -185,10 +227,10 @@ class OpenAICompatibleAdapter:
                     method,
                     self.base_url + path,
                     headers=self.headers,
-                    json=payload,
                     timeout=(CONNECT_TIMEOUT, timeout),
                     allow_redirects=False,
                     stream=True,
+                    **content,
                 ) as response,
             ):
                 body = b""
@@ -207,6 +249,10 @@ class OpenAICompatibleAdapter:
             reason = getattr(exc.args[0] if exc.args else None, "reason", None)
             unsent = isinstance(reason, NewConnectionError)
             raise ProviderError("unavailable", lost=not unsent) from None
+        return response, body
+
+    def _call(self, method, path, timeout, payload=None):
+        response, body = self._exchange(method, path, timeout, json=payload)
         try:
             data = json.loads(body)
         except ValueError:
@@ -220,6 +266,8 @@ class OpenAICompatibleAdapter:
             raise ProviderError("incomplete", lost=True)
         return data, response.headers.get("x-request-id", "")[:120]
 
+
+class OpenAICompatibleAdapter(HttpAdapter):
     def list_models(self):
         data, _ = self._call("GET", "/models", 15)
         try:
@@ -265,6 +313,46 @@ class OpenAICompatibleAdapter:
         )
         outcome = "done" if finish == "stop" else "incomplete"
         return _finish(reply, "refused" if refused else outcome)
+
+
+class AzureSpeechAdapter(HttpAdapter):
+    """Voices of one Azure region. Microsoft stores neither the text nor the audio."""
+
+    def __init__(self, key, base_url):
+        super().__init__("", base_url)
+        self.headers |= {"Ocp-Apim-Subscription-Key": key, "User-Agent": "nasaq"}
+
+    def list_models(self):
+        response, body = self._exchange("GET", "/cognitiveservices/voices/list", 15)
+        if response.status_code != 200:
+            raise _status_error(response.status_code)
+        try:
+            names = [str(item["ShortName"]) for item in json.loads(body)]
+        except (ValueError, KeyError, TypeError):
+            raise ProviderError("incomplete") from None
+        names = [name for name in names if name.startswith(("ar-", "en-"))]
+        return sorted(names, key=lambda name: (not name.startswith("ar-EG"), name))
+
+    def generate(self, request):
+        locale = "-".join(request.voice.split("-")[:2])
+        ssml = (
+            '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
+            f"xml:lang={quoteattr(locale)}><voice name={quoteattr(request.voice)}>"
+            f"{request.body}</voice></speak>"
+        )
+        self.headers |= {
+            "Content-Type": "application/ssml+xml",
+            "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm",
+        }
+        response, body = self._exchange(
+            "POST", "/cognitiveservices/v1", request.timeout, data=ssml.encode()
+        )
+        if response.status_code != 200:
+            raise _status_error(response.status_code)
+        if not body.startswith(b"RIFF") or len(body) <= 44:
+            raise ProviderError("incomplete", lost=True)
+        request_id = response.headers.get("x-requestid", "")[:120]
+        return Audio(body, request.characters, request_id=request_id)
 
 
 class SubscriptionAdapter:

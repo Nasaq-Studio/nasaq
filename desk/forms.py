@@ -104,9 +104,16 @@ class ProviderForm(forms.Form):
         help_text="عند التفعيل تصل إليه ملاحظات المشروع والملاحظات العامة مع كل رسالة، حتى 16 كيلوبايت.",
     )
 
-    def __init__(self, *args, custom_url, subscription=False, **kwargs):
+    def __init__(self, *args, kind, subscription=False, **kwargs):
         super().__init__(*args, **kwargs)
-        if not custom_url:
+        if kind == "azure_speech":
+            region = self.fields["base_url"]
+            region.label = "المنطقة"
+            region.help_text = "مثل westeurope. تجدها بجانب المفتاح في صفحة Keys and Endpoint في Azure."
+            notes = self.fields["share_notes"]
+            notes.label = "السماح بنطق الردود التي قد تحتوي على ملاحظات"
+            notes.help_text = "دون ذلك ينطق هذه الردود الصوت المحلي. ردود الموديل المحلي لا تُرسل أبدًا."
+        elif kind != "openai_compatible":
             del self.fields["base_url"]
         if subscription:  # Paid by the plan, not per call.
             del self.fields["monthly_limit"]
@@ -125,11 +132,12 @@ class NewProviderForm(ProviderForm):
             "anthropic": "Anthropic",
             "claude_cli": "اشتراك Claude",
             "codex_cli": "اشتراك ChatGPT",
+            "azure_speech": "Azure Speech",
         }
         subscription = kind.endswith("_cli")
         super().__init__(
             *args,
-            custom_url=kind == "openai_compatible",
+            kind=kind,
             subscription=subscription,
             initial={"monthly_limit": "10", "name": names.get(kind, "")},
             **kwargs,
@@ -147,8 +155,18 @@ class NewModelForm(forms.Form):
         error_messages={"invalid": "اكتب المعرّف كما يحدده البروفايدر، دون مسافات."},
     )
 
-    def __init__(self, *args, names=None, **kwargs):
+    def __init__(self, *args, names=None, speech=False, **kwargs):
         super().__init__(*args, **kwargs)
+        if speech:
+            self.fields["identifier"] = forms.RegexField(
+                r"\A(ar|en)-[A-Z]{2}-[A-Za-z0-9:-]+\Z",
+                label="معرّف الصوت",
+                max_length=120,
+                widget=forms.TextInput(
+                    attrs={"dir": "ltr", "placeholder": "ar-EG-SalmaNeural"}
+                ),
+                error_messages={"invalid": "اكتب معرّف صوت عربي أو إنجليزي من Azure."},
+            )
         if names:
             self.fields["identifier"].widget = forms.Select(
                 attrs={"dir": "ltr"}, choices=[(name, name) for name in names]
@@ -171,8 +189,14 @@ class ModelForm(forms.Form):
     )
     enabled = forms.BooleanField(label="الموديل مفعّل", required=False)
 
-    def __init__(self, *args, subscription=False, **kwargs):
+    def __init__(self, *args, subscription=False, speech=False, **kwargs):
         super().__init__(*args, **kwargs)
+        if speech:
+            del self.fields["output_price"], self.fields["max_output"]
+            price = self.fields["input_price"]
+            price.label = "السعر لكل مليون حرف بالدولار"
+            price.help_text = "من صفحة أسعار Azure Speech. دون سعر لا يعمل حد الصرف."
+            self.fields["enabled"].label = "الصوت مفعّل"
         if subscription:  # The programs accept neither a price nor an output limit.
             for name in ("input_price", "output_price", "max_output"):
                 del self.fields[name]
@@ -264,6 +288,21 @@ class SuggesterForm(forms.Form):
     def __init__(self, *args, entries, current, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["primary"].queryset = model_rows(entries, current)
+
+
+class VoiceForm(forms.Form):
+    entry = ModelChoice(None, label="الصوت", required=False)
+    speed = forms.IntegerField(
+        label="السرعة بالنسبة المئوية",
+        min_value=-50,
+        max_value=50,
+        help_text="صفر للسرعة العادية، و10 أسرع قليلًا، و-10 أبطأ. لأصوات البروفايدرز فقط.",
+    )
+
+    def __init__(self, *args, entries, device, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["entry"].queryset = entries
+        self.fields["entry"].empty_label = device
 
 
 def plain_name(value):

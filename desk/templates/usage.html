@@ -25,10 +25,10 @@
   {% if item.unpriced %}<p class="note">{{ item.unpriced }} نداء دون سعر. تكلفتها غير محسوبة هنا، وحد الصرف لا يوقفها.</p>{% endif %}
   <div class="scroll" tabindex="0" role="region" aria-label="استهلاك {{ item.provider }}">
     <table>
-      <thead><tr><th>الموديل</th><th>النداءات</th><th>فشل منها</th><th>رموز الإدخال</th><th>رموز الإخراج</th><th>التكلفة</th></tr></thead>
+      <thead><tr><th>{% if item.provider.is_speech %}الصوت{% else %}الموديل{% endif %}</th><th>النداءات</th><th>فشل منها</th><th>{% if item.provider.is_speech %}الحروف{% else %}رموز الإدخال{% endif %}</th>{% if not item.provider.is_speech %}<th>رموز الإخراج</th>{% endif %}<th>التكلفة</th></tr></thead>
       <tbody>
       {% for row in item.rows %}
-        <tr><th><bdi>{{ row.model }}</bdi></th><td>{{ row.calls|intcomma:False }}</td><td>{{ row.failed|intcomma:False }}</td><td>{{ row.tokens_in|intcomma:False }}</td><td>{{ row.tokens_out|intcomma:False }}</td>
+        <tr><th><bdi>{{ row.model }}</bdi></th><td>{{ row.calls|intcomma:False }}</td><td>{{ row.failed|intcomma:False }}</td><td>{{ row.tokens_in|intcomma:False }}</td>{% if not item.provider.is_speech %}<td>{{ row.tokens_out|intcomma:False }}</td>{% endif %}
         <td>{% if row.billing == "api" %}{% if row.unpriced == row.calls %}غير معروفة{% else %}<bdi>${{ row.charged|usd }}</bdi>{% endif %}{% else %}{{ row.billing.label }}{% endif %}</td></tr>
       {% endfor %}
       </tbody>
@@ -48,7 +48,7 @@
       {% for call in calls %}
         <tr><td><bdi>{{ call.created_at|date:"m-d H:i" }}</bdi></td><td><bdi>{{ call.model.title }}</bdi></td><td>{{ call.get_purpose_display }}</td>
         <td><span class="tag {% if call.state == 'done' %}accepted{% elif call.state == 'reserved' %}review{% else %}failed{% endif %}">{{ call.get_state_display }}</span>{% if call.error %} <small><bdi>{{ call.error }}</bdi></small>{% endif %}</td>
-        <td>{% if call.input_tokens is None %}—{% else %}{{ call.input_tokens|intcomma:False }} / {{ call.output_tokens|intcomma:False }}{% endif %}</td>
+        <td>{% if call.input_tokens is None %}—{% else %}{{ call.input_tokens|intcomma:False }}{% if call.model.provider.is_speech %} حرف{% else %} / {{ call.output_tokens|intcomma:False }}{% endif %}{% endif %}</td>
         <td>{% if call.billing != "api" %}{{ call.get_billing_display }}{% elif call.cost is not None %}<bdi>${{ call.cost|usd }}</bdi>{% elif call.reserved_cost %}حتى <bdi>${{ call.reserved_cost|usd }}</bdi>{% else %}غير معروفة{% endif %}</td>
         <td>{% if call.duration_ms is None %}—{% else %}<bdi>{% widthratio call.duration_ms 1000 1 %}s</bdi>{% endif %}</td></tr>
       {% endfor %}

@@ -13,9 +13,11 @@ from nasaq.secrets import secret
 from . import providers, usage
 from .adapters import (
     AnthropicAdapter,
+    AzureSpeechAdapter,
     OpenAICompatibleAdapter,
     ProviderError,
     Request,
+    SpeechRequest,
     SubscriptionAdapter,
 )
 from .errors import Conflict
@@ -31,6 +33,8 @@ def adapter_for(provider):
         return OpenAICompatibleAdapter(
             providers.reveal_key(provider), provider.base_url
         )
+    if provider.kind == Provider.Kind.AZURE_SPEECH:
+        return AzureSpeechAdapter(providers.reveal_key(provider), provider.base_url)
     # blocked_reason has already refused subscriptions in production.
     if not settings.BRIDGE_URL:
         raise ProviderError("bridge")
@@ -106,6 +110,11 @@ def generate(entry, purpose, system, messages, *, background=False, **limits):
     )
 
 
+def speak(entry, text, speed=0, purpose="speak"):
+    """Read one short phrase with one voice of a provider."""
+    return _send(entry, purpose, SpeechRequest(text, entry.identifier, speed))
+
+
 def list_models(provider):
     """Names offered by the provider, limited to what the form can store."""
     if providers.missing_key(provider):
@@ -121,17 +130,20 @@ def check_connection(entry):
     if providers.missing_key(provider):
         raise Conflict("أضف المفتاح قبل الاختبار.")
     try:
-        _send(
-            entry,
-            "test",
-            Request(
-                system="Reply with one word.",
-                messages=[{"role": "user", "content": "Say OK."}],
-                model=entry.identifier,
-                max_output_tokens=min(entry.max_output, 1024),
-                timeout=60 if provider.is_subscription else 30,
-            ),
-        )
+        if provider.is_speech:
+            speak(entry, "1 2 3", purpose="test")
+        else:
+            _send(
+                entry,
+                "test",
+                Request(
+                    system="Reply with one word.",
+                    messages=[{"role": "user", "content": "Say OK."}],
+                    model=entry.identifier,
+                    max_output_tokens=min(entry.max_output, 1024),
+                    timeout=60 if provider.is_subscription else 30,
+                ),
+            )
         error = ""
     except ProviderError as exc:
         if exc.code in NOT_SENT:

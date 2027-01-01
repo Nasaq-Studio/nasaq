@@ -1,7 +1,8 @@
-// Only voices advertised by the browser as local may read private workspace data.
+// Only voices advertised by the browser as local may read private workspace data. The
+// server decides whether a provider's voice may read a reply. See desk/voices.py.
 const synth = window.speechSynthesis;
 let token = 0;
-let arabicPlayback, audioContext;
+let playback, audioContext;
 
 // Unlock Web Audio on the original gesture, before transcription or model latency.
 export function prepareAudio() {
@@ -20,8 +21,8 @@ export function voiceFor(language) {
 
 export function silence(state) {
   ++token;
-  arabicPlayback?.abort();
-  arabicPlayback = undefined;
+  playback?.abort();
+  playback = undefined;
   synth?.cancel();
   state.preparing = false;
   state.audioLevel = undefined;
@@ -44,7 +45,7 @@ function phrases(text) {
   return parts;
 }
 
-async function speakArabic(state, text, render, options, signal) {
+async function speakFromServer(state, text, render, options, signal) {
   prepareAudio();
   const context = audioContext;
   if (!context) throw Error('No audio context');
@@ -57,11 +58,18 @@ async function speakArabic(state, text, render, options, signal) {
       redirect: 'error',
       cache: 'no-store',
       headers: { 'X-CSRFToken': options.csrf },
-      body: new URLSearchParams({ text: chunk.value }),
+      body: new URLSearchParams({
+        text: chunk.value,
+        language: options.language,
+        turn: options.turn || '',
+      }),
     });
-    if (!response.ok) throw Error('Speech unavailable');
+    if (!response.ok) {
+      const { source } = await response.json();
+      throw Object.assign(Error('Speech unavailable'), { source });
+    }
     const buffer = await context.decodeAudioData(await response.arrayBuffer());
-    return buffer;
+    return { buffer, source: response.headers.get('X-Voice') };
   }
   state.preparing = true;
   state.phrase = text;
@@ -69,10 +77,21 @@ async function speakArabic(state, text, render, options, signal) {
   render();
   let pending = load(chunks[0]);
   for (const [index, chunk] of chunks.entries()) {
-    const buffer = await pending;
-    if (signal.aborted) return;
-    if (!buffer || context.state !== 'running') throw Error('Cannot play audio');
-    if (chunks[index + 1]) pending = load(chunks[index + 1]).catch(() => null);
+    let loaded;
+    try {
+      loaded = await pending;
+      if (signal.aborted) return;
+      if (context.state !== 'running') throw Error('Cannot play audio');
+    } catch (error) {
+      error.first = chunk.first; // The browser's voice continues from here.
+      throw error;
+    }
+    const { buffer } = loaded;
+    state.voice = loaded.source;
+    if (chunks[index + 1]) {
+      pending = load(chunks[index + 1]);
+      pending.catch(() => {}); // Reported when its turn comes.
+    }
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(context.destination);
@@ -118,25 +137,29 @@ async function speakArabic(state, text, render, options, signal) {
 export function speak(state, text, language, render, failed, ended, options) {
   silence(state);
   const myToken = token;
-  if (language === 'ar' && /\p{Script=Arabic}/u.test(text)) {
-    arabicPlayback = new AbortController();
-    speakArabic(state, text, render, options, arabicPlayback.signal)
+  const arabic = language === 'ar' && /\p{Script=Arabic}/u.test(text);
+  const spoken = arabic ? 'ar' : 'en';
+  state.spoken = spoken;
+  if (arabic || options.titles.en) {
+    playback = new AbortController();
+    speakFromServer(state, text, render, { ...options, language: spoken }, playback.signal)
       .then(() => {
         if (myToken !== token) return;
         silence(state);
         render();
         ended?.();
       })
-      .catch(() => {
+      .catch((error) => {
         if (myToken !== token) return;
         silence(state);
+        state.voice = error.source || 'failed';
         render();
-        if (voiceFor('ar')) speakNative(state, text, 'ar', render, failed, ended);
-        else failed();
+        speakNative(state, text.slice(error.first || 0), spoken, render, failed, ended);
       });
     return;
   }
-  speakNative(state, text, language === 'ar' ? 'en' : language, render, failed, ended);
+  state.voice = 'device';
+  speakNative(state, text, 'en', render, failed, ended);
 }
 
 function speakNative(state, text, language, render, failed, ended) {

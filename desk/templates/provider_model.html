@@ -6,13 +6,13 @@
   <h1><bdi>{{ entry.identifier }}</bdi></h1>
   <section class="panel">
     <h2>اختبار الاتصال</h2>
-    <p>يرسل رسالة قصيرة ثابتة إلى الموديل، {% if entry.provider.is_subscription %}وتُحسب من حصة اشتراكك.{% else %}وقد يحاسبك البروفايدر عليها بمبلغ بسيط.{% endif %}</p>
+    <p>{% if entry.provider.is_speech %}يطلب نطق ثلاثة أرقام، {% else %}يرسل رسالة قصيرة ثابتة إلى الموديل، {% endif %}{% if entry.provider.is_subscription %}وتُحسب من حصة اشتراكك.{% else %}وقد يحاسبك البروفايدر عليها بمبلغ بسيط.{% endif %}</p>
     <form method="post">{% csrf_token %}<button class="secondary" name="action" value="test">اختبر الاتصال</button></form>
   </section>
   <section class="panel">
-    <h2>إعدادات الموديل</h2>
+    <h2>إعدادات {% if entry.provider.is_speech %}الصوت{% else %}الموديل{% endif %}</h2>
     {% if entry.priced_at %}<p>آخر تعديل للسعر · <bdi>{{ entry.priced_at|date:"Y-m-d" }}</bdi></p>{% endif %}
-    {% include "form.html" with submit="حفظ الموديل" action="save" %}
+    {% include "form.html" with submit="حفظ" action="save" %}
   </section>
 </div>
 {% endblock %}

@@ -65,7 +65,7 @@ try {
   /* The selector still works without storage. */
 }
 function unlockSpeech() {
-  if (ar() && sound) prepareAudio();
+  if (sound && (ar() || persona.titles.en)) prepareAudio();
 }
 document.addEventListener('click', unlockSpeech, true);
 document.addEventListener('keydown', unlockSpeech, true);
@@ -150,13 +150,20 @@ function display() {
     ? 'Mic on · Pause to send'
     : !sound
       ? 'Muted · Mic off'
-      : ar()
-        ? 'Arabic · Mic off'
-        : voiceFor(lang())
-          ? 'Local voice · Mic off'
-          : 'Text only · No local voice for this language';
+      : voiceText() + ' · Mic off';
 }
-function read(text, language, voiceSession) {
+function voiceText() {
+  // A reply can be in the other language than the one chosen for the next message.
+  const language = state.preparing || state.speaking ? state.spoken : lang();
+  const title = persona.titles[language];
+  const local = language === 'ar' || voiceFor('en') ? 'Local voice' : 'Text only, no local voice';
+  if (!title) return local;
+  if (state.voice === 'private') return local + ', this reply stays on your computer';
+  if (state.voice === 'failed') return local + ', the chosen voice is unavailable';
+  return title;
+}
+// `turn` lets the server check where the text came from before a provider reads it.
+function read(text, language, voiceSession, turn) {
   if (!sound || document.hidden) return;
   speak(
     state,
@@ -180,16 +187,13 @@ function read(text, language, voiceSession) {
           startTurn();
       }, 450);
     },
-    { url: api.speak, csrf },
+    { url: api.speak, csrf, turn, titles: persona.titles },
   );
 }
 $('previewVoice').onclick = () => {
   if (!sound) $('sound').click();
   alertUser('');
-  const sample = wording(
-    `Hello, I’m ${persona.name.en}. How can I help you today?`,
-    `أهلاً بك، أنا ${persona.name.ar}. كيف يمكنني مساعدتك اليوم؟`,
-  );
+  const sample = persona.lines.sample[lang()];
   subtitles(sample);
   read(sample, lang());
 };
@@ -210,7 +214,7 @@ function showChat(chat) {
   $('activityTab').setAttribute('aria-pressed', !chat);
   if (chat) $('thread').scrollTop = $('thread').scrollHeight;
 }
-function addBubble(text, role, language, brief, kind, source, sharedNotes, fallback) {
+function addBubble(text, role, language, brief, kind, source, sharedNotes, fallback, id) {
   const block = document.createElement('div');
   block.className = 'bubble ' + role;
   if (role === 'ai') {
@@ -237,7 +241,7 @@ function addBubble(text, role, language, brief, kind, source, sharedNotes, fallb
       if (state.listening || state.thinking || state.transcribing || state.starting) return;
       if (!sound) $('sound').click();
       subtitles(text);
-      read(text, /\p{Script=Arabic}/u.test(text) ? 'ar' : language);
+      read(text, /\p{Script=Arabic}/u.test(text) ? 'ar' : language, undefined, id);
     };
     title.append(replay);
     block.append(title);
@@ -269,8 +273,8 @@ function addBubble(text, role, language, brief, kind, source, sharedNotes, fallb
 }
 
 function addReply(turn) {
-  const { reply, language, brief, kind, source, shared_notes, fallback } = turn;
-  addBubble(reply, 'ai', language, brief, kind, source, shared_notes, fallback);
+  const { id, reply, language, brief, kind, source, shared_notes, fallback } = turn;
+  addBubble(reply, 'ai', language, brief, kind, source, shared_notes, fallback, id);
 }
 
 const errors = {
@@ -351,11 +355,11 @@ async function send(message, voiceSession) {
     const drafted = turn.brief && turn.kind === 'draft';
     if (drafted) ownDraft = turn.brief;
     const spoken = drafted
-      ? wording('I saved a draft for your review. ', 'حفظت مسودة لمراجعتك. ') + turn.reply
+      ? persona.lines.drafted[lang()] + ' ' + turn.reply
       : turn.reply;
     subtitles(spoken);
     state.thinking = false;
-    if (turnSession === session) read(spoken, language, voiceSession);
+    if (turnSession === session) read(spoken, language, voiceSession, turn.id);
     refresh();
   } catch (e) {
     bubble.remove();
@@ -636,6 +640,7 @@ async function refresh() {
     if (!r.ok) throw Error('status');
     const info = await r.json();
     defaults = info.defaults;
+    persona.titles = info.voices;
     checked = true;
     state.ready = Boolean(chatModel());
     for (const key of ['queued', 'review', 'memory']) $(key).textContent = info[key];
@@ -666,7 +671,7 @@ async function refresh() {
       info.latest.id !== ownDraft &&
       (lastSnapshot.latest?.id !== info.latest.id || lastSnapshot.latest.state === 'queued')
     ) {
-      announce(wording('A draft is now waiting for your review.', 'المسودة جاهزة لمراجعتك.'));
+      announce(persona.lines.ready[lang()]);
     }
     lastSnapshot = info;
     showTeam(info.run);
