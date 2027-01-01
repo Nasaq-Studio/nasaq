@@ -4,19 +4,35 @@
 and the move that it showed, so words written for one situation never answer another.
 """
 
+from datetime import timedelta
+from io import BytesIO
+
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.paginator import Paginator
 from django.db.models import Count
-from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.http import (
+    FileResponse,
+    Http404,
+    HttpResponse,
+    HttpResponseBadRequest,
+    JsonResponse,
+)
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import (
+    require_GET,
+    require_http_methods,
+    require_POST,
+)
 
-from . import identity, looks, missions, services, usage
+from . import files, identity, looks, missions, permits, routines, services, usage
 from .errors import describe
-from .models import Brief, Lesson, Mission, Move, Runtime
+from .forms import RoutineForm
+from .models import Brief, File, Lesson, Mission, Move, Permit, Routine, Runtime
 from .services import Conflict
 from .views import page
 
@@ -33,16 +49,35 @@ EXAMPLES = (
 
 def _steps(mission):
     moves = list(mission.moves.all())
+    held = {row.pk: row for row in mission.files.all()}
     for move in moves:
         move.problem = missions.PROBLEMS.get(move.error, "")
+        # A form holds several, a step makes or brings one.
+        given = move.detail.get("files", []) if move.detail.get("form") else []
+        given = given or [move.detail.get("file")]
+        move.files = [held[pk] for pk in given if pk in held]
     return moves
+
+
+def _today():
+    """What he finished and sent in the last day."""
+    since = timezone.now() - timedelta(days=1)
+    done = Mission.objects.filter(state="done", moves__kind="finish")
+    sent = Move.objects.filter(
+        created_at__gte=since, kind="click", state="done", detail__has_key="form"
+    )
+    return {
+        "done": done.filter(moves__created_at__gte=since).distinct().count(),
+        "sent": sent.count(),
+    }
 
 
 def situation():
     """What the page shows now: one state, and what the text box does in it."""
     operator = missions.settings()
     problem = missions.problem(operator) if operator.enabled else ""
-    mission = Mission.objects.defer("image").first()
+    started = Mission.objects.defer("image").exclude(state="queued")
+    mission = started.filter(state__in=Mission.OPEN).first() or started.first()
     moves = _steps(mission) if mission else []
     waiting = next((move for move in moves if move.state == "waiting"), None)
     state = mission.state if mission else "idle"
@@ -59,6 +94,7 @@ def situation():
         "waiting": waiting,
         "operator": operator,
         "has_models": bool(missions.models()),
+        "site": bool(settings.BROWSER_URL),
         "problem": problem,
         "stopped": describe(
             mission.error if mission else "",
@@ -70,6 +106,10 @@ def situation():
         "cost": usage.mission_cost(mission) if mission else 0,
         "lessons": Lesson.objects.filter(active=True).count(),
         "examples": EXAMPLES,
+        "line": Mission.objects.filter(state="queued").count(),
+        "today": _today(),
+        "next": Routine.objects.filter(active=True).first(),
+        "permits": Permit.objects.filter(active=True).count(),
         "paused": Runtime.objects.get(pk=1).paused,
         "online": services.worker_online(),
         "name": identity.current().name_ar,
@@ -154,7 +194,8 @@ def act(request):
         elif move is None:
             return HttpResponseBadRequest()
         elif action == "approve":
-            missions.approve(pk, move, request.user)
+            always = request.POST.get("always") == "1"
+            missions.approve(pk, move, request.user, always)
         elif action in ("answer", "correct"):
             missions.answer(pk, move, request.user, text, lesson)
         else:
@@ -177,6 +218,91 @@ def index(request):
         rows=Paginator(rows, 10).get_page(request.GET.get("page")),
         lessons=Lesson.objects.filter(active=True),
         sent=len(missions.lessons()),
+    )
+
+
+@require_POST
+def queue(request):
+    """Add a mission from the list. It starts when the work before it ends."""
+    try:
+        row = missions.start(request.POST.get("goal", ""), request.user)
+    except Conflict as exc:
+        messages.error(request, str(exc))
+    else:
+        waits = row.state == Mission.State.QUEUED
+        messages.success(
+            request, "اتحطت في الدور." if waits else "بدأت. تقدر تتابعها من المكتب."
+        )
+    return redirect("work")
+
+
+@require_POST
+def unqueue(request, pk):
+    get_object_or_404(Mission, pk=pk, state="queued")
+    missions.cancel(pk)
+    messages.success(request, "اتشالت من الدور.")
+    return redirect("work")
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def schedule(request):
+    """Goals that start by themselves."""
+    form = RoutineForm(label_suffix="")
+    if remove := request.POST.get("remove", ""):
+        if _number(remove) is None:
+            return HttpResponseBadRequest()
+        routines.remove(int(remove), request.user)
+        messages.success(request, "اتلغى الموعد.")
+        return redirect("routines")
+    if request.method == "POST":
+        form = RoutineForm(request.POST, label_suffix="")
+        if form.is_valid():
+            try:
+                routines.add(**form.cleaned_data, actor=request.user)
+            except Conflict as exc:
+                form.add_error(None, str(exc))
+            else:
+                messages.success(request, "اتحفظ الموعد.")
+                return redirect("routines")
+    rows = Routine.objects.filter(active=True).annotate(runs=Count("missions"))
+    enabled = missions.settings().enabled
+    return page(request, "routines.html", form=form, rows=rows, enabled=enabled)
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def allowed(request):
+    """What he sends without asking."""
+    if request.method == "POST":
+        pk = _number(request.POST.get("permit", ""))
+        most = _number(request.POST.get("per_day", ""))
+        if pk is None:
+            return HttpResponseBadRequest()
+        if "remove" in request.POST:
+            permits.remove(pk, request.user)
+            messages.success(request, "تمام، هيسألك كل مرة.")
+        elif most and most <= 100:
+            permits.limit(pk, most)
+            messages.success(request, "اتغيّر الحد اليومي.")
+        else:
+            messages.error(request, "اكتب رقم من 1 لـ 100.")
+        return redirect("permits")
+    sent = Move.objects.filter(permit__isnull=False).select_related("mission")
+    sent = sent.defer("mission__image").order_by("-pk")[:20]
+    return page(request, "permits.html", rows=permits.listed(), sent=sent)
+
+
+@never_cache
+@require_GET
+def file(request, pk):
+    """Always a download. A page that he wrote must not run here."""
+    row = get_object_or_404(File, pk=pk)
+    return FileResponse(
+        BytesIO(row.body),
+        as_attachment=True,
+        filename=row.name,
+        content_type="application/octet-stream",
     )
 
 
@@ -211,6 +337,7 @@ def mission(request, pk):
         problem=describe(row.error, operator.primary and operator.primary.provider),
         cost=usage.mission_cost(row),
         calls=row.calls.count(),
+        made=files.latest(row),
     )
 
 

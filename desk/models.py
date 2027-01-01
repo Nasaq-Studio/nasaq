@@ -416,10 +416,53 @@ class Lesson(models.Model):
         ordering = ["-pk"]
 
 
+class Permit(models.Model):
+    """One kind of form that the owner lets him send without asking again."""
+
+    button = models.CharField(max_length=200)
+    path = models.CharField(max_length=300)  # Where it is sent, with # for a number.
+    per_day = models.PositiveSmallIntegerField(default=5)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["button", "path"],
+                condition=Q(active=True),
+                name="one_active_permit",
+            )
+        ]
+
+
+class Routine(models.Model):
+    """A goal that starts by itself at set times."""
+
+    EVERY = [
+        (1, "كل ساعة"),
+        (3, "كل 3 ساعات"),
+        (6, "كل 6 ساعات"),
+        (12, "كل 12 ساعة"),
+        (24, "كل يوم"),
+        (168, "كل أسبوع"),
+    ]
+
+    goal = models.TextField(max_length=1000)
+    every = models.PositiveSmallIntegerField(choices=EVERY, default=24)
+    next_at = models.DateTimeField()
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["next_at"]
+
+
 class Mission(models.Model):
     """One goal to reach in the browser."""
 
     class State(models.TextChoices):
+        QUEUED = "queued", "في الدور"
         ACTIVE = "active", "يعمل"
         WAITING = "waiting", "ينتظر ردك"
         DONE = "done", "اكتملت"
@@ -429,6 +472,9 @@ class Mission(models.Model):
     OPEN = (State.ACTIVE, State.WAITING)
 
     goal = models.TextField(max_length=1000)
+    routine = models.ForeignKey(
+        Routine, null=True, on_delete=models.PROTECT, related_name="missions"
+    )
     state = models.CharField(max_length=12, choices=State, default=State.ACTIVE)
     error = models.CharField(max_length=20, blank=True)
     summary = models.TextField(blank=True)
@@ -458,6 +504,8 @@ class Move(models.Model):
     class Kind(models.TextChoices):
         CLICK = "click", "ضغط"
         FILL = "fill", "كتابة"
+        WRITE = "write", "تجهيز ملف"
+        ATTACH = "attach", "إرفاق ملف"
         BACK = "back", "رجوع"
         ASK = "ask", "سؤال لك"
         FINISH = "finish", "إنهاء"
@@ -479,12 +527,38 @@ class Move(models.Model):
     why = models.CharField(max_length=500, blank=True)
     # What it used: an element, the fields, or the form that waits for approval.
     detail = models.JSONField(default=dict)
+    permit = models.ForeignKey(
+        Permit, null=True, on_delete=models.PROTECT, related_name="moves"
+    )
     reply = models.TextField(max_length=1000, blank=True)  # From the owner.
     error = models.CharField(max_length=20, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["pk"]
+
+
+class File(models.Model):
+    """One version of a file that he made, or that came from the site. Never edited."""
+
+    mission = models.ForeignKey(Mission, on_delete=models.CASCADE, related_name="files")
+    name = models.CharField(max_length=100)
+    made = models.BooleanField()  # By him. Otherwise it came from the site.
+    body = models.BinaryField()
+    digest = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+
+    @property
+    def text(self):
+        """The content if it can be read as text, or nothing."""
+        try:
+            text = bytes(self.body).decode()
+        except UnicodeDecodeError:
+            return None
+        return None if "\0" in text else text
 
 
 class Call(models.Model):
@@ -695,6 +769,11 @@ class Event(models.Model):
         MISSION_STARTED = "mission_started", "بدء مهمة في المتصفح"
         MOVE_APPROVED = "move_approved", "موافقة على إرسال من المتصفح"
         MOVE_REFUSED = "move_refused", "رفض إرسال من المتصفح"
+        MOVE_PERMITTED = "move_permitted", "إرسال من المتصفح بإذن سابق"
+        PERMIT_ADDED = "permit_added", "السماح بإرسال دون سؤال"
+        PERMIT_REMOVED = "permit_removed", "إلغاء الإرسال دون سؤال"
+        ROUTINE_ADDED = "routine_added", "إضافة موعد"
+        ROUTINE_REMOVED = "routine_removed", "إلغاء موعد"
         LOOK_ASKED = "look_asked", "طلب شكل من صورة"
         LOOK_WORN = "look_worn", "تغيير الشكل"
         LOOK_REMOVED = "look_removed", "حذف شكل وصورته"

@@ -8,6 +8,7 @@ from pathlib import Path
 LONG = ("django_key", "auth_admin_key", "auth_secret_key", "auth_client")
 root = Path(__file__).resolve().parents[1] / ".local"
 root.mkdir(mode=0o700, exist_ok=True)
+(root / "backups").mkdir(mode=0o700, exist_ok=True)
 for key in (
     "db_root",
     "app_password",

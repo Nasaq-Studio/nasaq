@@ -10,7 +10,7 @@ Set-Location -LiteralPath 'D:\Digital Human'
 Get-Content -Raw 'D:\Digital Human\.local\owner_password'
 ```
 
-Use the last command privately if you need the original password. Open [the page](http://127.0.0.1:18080/) in Chrome or Edge and choose **Sign in with Idenplane**. The user is `owner`. First startup downloads roughly 200 MB of pinned speech models plus Docker images and dependencies. Subsequent starts verify the weights locally. No GPU is required. Then choose a model as described in [AI models](#ai-models). Until you do, notes and status work but chat and drafts do not.
+Use the last command privately if you need the original password. Open [the page](http://127.0.0.1:18080/) in Chrome or Edge and choose **دخول**. The user is `owner`. First startup downloads roughly 200 MB of pinned speech models plus Docker images and dependencies. Subsequent starts verify the weights locally. No GPU is required. Then choose a model as described in [AI models](#ai-models). Until you do, notes and status work but chat and drafts do not.
 
 Everything happens on one page, in Arabic:
 
@@ -40,7 +40,7 @@ The web container runs [Piper](https://github.com/OHF-Voice/piper1-gpl) with the
 
 The startup script verifies the roughly 63 MB voice and configuration files under `.local`. The [Piper runtime](https://pypi.org/project/piper-tts/1.9.3/) is GPL-3.0-or-later. Review the voice card and [training dataset](https://github.com/AliMokhammad/arabicttstrain/) separately before distributing a product.
 
-The character blinks and uses approximate speech movements driven by text and browser timing. It cannot see your camera or desktop. Recognition and model responses can be wrong. Verify the transcript and review drafts. The studio does not send mail, apply to real jobs, browse external sites, run generated commands or make payments.
+The character blinks and uses approximate speech movements driven by text and browser timing. It cannot see your camera or desktop. Recognition and model responses can be wrong. Verify the transcript and review drafts. The studio does not send mail, apply to real jobs, open external sites, run generated commands or make payments.
 
 ## His look
 
@@ -108,12 +108,62 @@ Nasaq has its own browser and can work in a practice freelance marketplace, sign
 2. At `/admin/browser/`, choose a model, enter the simulator account, describe your skills, prices and time, and enable the browser.
 3. On the main page, write a goal and follow each step with a picture of the page.
 
-- It reads, follows links and types by itself. Any button that submits a form which changes data waits for you, and you see exactly what it sends. If the page changes before it is sent, nothing is sent and it asks again.
+- It reads, follows links and types by itself. Any button that submits a form which changes data waits for you, unless you gave it [permission](#files-permissions-and-routines), and you see exactly what it sends. If the page changes before it is sent, nothing is sent and it asks again.
 - When you correct it or answer a question, tick **افتكرها للمرات الجاية** to keep a lesson, and word it as a general rule. Later missions receive your lessons, and you can remove them under **شغله**.
 - The browser is Chromium in the `browser` container, separate from your own browser, sign-ins and files. It resolves only the simulator's address and drops any data-changing request you did not approve. Its profile is emptied before each mission.
 - The model receives the text of the pages, what you wrote about yourself, your lessons and the mission's steps. It does not receive the account password, which is encrypted in the database, or your project notes.
 - Each step is one model call. Each mission has a limit for steps and for cost. The cost limit cannot count models without a price, including subscriptions.
-- It cannot upload or download files, and it starts no mission by itself. Before you point anything like this at a real marketplace, check its terms on automation and accounts.
+- Before you point anything like this at a real marketplace, check its terms on automation and accounts.
+
+### Files, permissions and routines
+
+- **Files.** He reads the text files that a client attaches, writes his own, such as a cleaned CSV or a report, and attaches them to the delivery. You read them on the approval screen before they go, and each mission keeps them under **شغله**. He writes text only. He cannot run code, or make images or Office files.
+- **Permissions.** On an approval, tick **متسألنيش تاني** to let him press that button on that kind of page by himself from now on, up to a daily limit. **الصلاحيات** lists each one with what it sent, and takes it back. Sending, accepting and delivering are separate permissions. Give them in the practice site freely, and think twice anywhere else, because you no longer read the text before it goes.
+- **Routines.** Under **المواعيد**, write a goal and how often to start it, for example checking messages every three hours. Each run is a normal mission with the same limits and permissions, and uses the model like one. A goal that you add while he works waits in line.
+- **Notices.** **نبّهني لما يحتاجني**, under your name, asks the browser to tell you when he needs you or finishes. It works while the page is open in a tab.
+
+## Backups
+
+The `backup` service saves both databases into `.local/backups` once a day, reads each file back to check it, and keeps the newest 14 of each. It starts with `start.ps1`. `docker compose logs backup` shows the last runs.
+
+A backup on the same disk does not survive the disk. Copy `.local/backups` somewhere else, and keep the keys `.local/provider_key`, `.local/auth_secret_key` and `.local/auth_salt` in a different place. Without them the saved passwords and API keys cannot be read.
+
+To restore, stop what writes to the databases, then load both files of the same day:
+
+```powershell
+docker compose stop web worker auth
+docker compose exec backup sh -c 'PGPASSWORD=$(cat /run/secrets/db_root) pg_restore -h db -U postgres -d nasaq --clean --if-exists --exit-on-error /backups/auto-nasaq-YYYYMMDD.dump'
+docker compose exec backup sh -c 'PGPASSWORD=$(cat /run/secrets/auth_db) pg_restore -h auth-db -U idenplane -d idenplane --clean --if-exists --exit-on-error /backups/auto-auth-YYYYMMDD.dump'
+.\start.ps1
+```
+
+This replaces everything written since that backup.
+
+## Running on a server
+
+`compose.production.yaml` adds HTTPS and two public names, one for the app and one for the sign-in. It needs a Linux server with Docker, both names pointing to it, and ports 80 and 443 open. [Caddy](https://caddyserver.com/docs/automatic-https) gets the certificates.
+
+Create `.env` beside `compose.yaml`:
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.production.yaml
+NASAQ_HOST=nasaq.example.com
+NASAQ_AUTH_HOST=auth.example.com
+```
+
+Then run:
+
+```bash
+python3 ops/setup_secrets.py
+python3 ops/models.py
+docker compose up -d --build --wait
+```
+
+- Set the names before the first start. The sign-in service reads its file once, for an empty database.
+- Only API keys work here. Subscriptions are for development, and the app refuses to start with one enabled. Each model needs its prices.
+- The browser is not part of it, because it opens the practice site only. Chat, drafts, memory and the team work.
+- The Idenplane console is not public. Its API answers on the server itself at `127.0.0.1:18082`, which you can reach through an SSH tunnel.
+- This was tested on one computer with a local certificate, not yet on a public server.
 
 ## Implementation and assets
 
@@ -135,7 +185,7 @@ Nasaq has its own browser and can work in a practice freelance marketplace, sign
 Get-Content -Raw .\.local\owner_password
 ```
 
-افتح [مساحة العمل](http://127.0.0.1:18080/) واضغط «Sign in with Idenplane»، ثم ادخل باسم `owner` وكلمة المرور. تُنشأ بيانات الدخول عند التهيئة الأولى. لا تشارك محتويات `.local` أو تضعها في Git. لا تعدّل الملفات يدويًا لتغيير كلمات المرور، فالحسابات القائمة لا تُعاد تهيئتها عند التشغيل. غيّر كلمة المرور من «حسابك» أعلى الصفحة، وعندها تتوقف كلمة المرور الأولية عن العمل.
+افتح [مساحة العمل](http://127.0.0.1:18080/) واضغط «دخول»، ثم ادخل باسم `owner` وكلمة المرور. تُنشأ بيانات الدخول عند التهيئة الأولى. لا تشارك محتويات `.local` أو تضعها في Git. لا تعدّل الملفات يدويًا لتغيير كلمات المرور، فالحسابات القائمة لا تُعاد تهيئتها عند التشغيل. غيّر كلمة المرور من «حسابك» أعلى الصفحة، وعندها تتوقف كلمة المرور الأولية عن العمل.
 
 للتشغيل على Linux من مجلد المشروع استخدم الأوامر التالية.
 
@@ -143,7 +193,7 @@ Get-Content -Raw .\.local\owner_password
 python3 ops/setup_secrets.py
 python3 ops/models.py
 docker compose build web browser
-docker compose up -d --no-build --wait web worker browser
+docker compose up -d --no-build --wait web worker browser backup
 ```
 
 ## تجربة قصيرة
@@ -166,7 +216,7 @@ docker compose stop
 .\start.ps1
 ```
 
-زر إيقاف العامل في اللوحة يحفظ التوقف في القاعدة بين مرات التشغيل. أزرار التحكم لا تلغي العمل المنتهي. يبقى سجل المشاريع والنسخ في حجم PostgreSQL المسمى `nasaq_database`. تجنّب حذف الأحجام. لا توجد نسخ احتياطية مجدولة حاليًا. لا تنشر الواجهة على الإنترنت. عنوان الاستماع مقيد بـ `127.0.0.1`، ولا يفتح عامل المسودات أي منفذ، لكنه يتصل بالإنترنت ليستخدم موديل المسودات.
+زر إيقاف العامل في اللوحة يحفظ التوقف في القاعدة بين مرات التشغيل. أزرار التحكم لا تلغي العمل المنتهي. يبقى سجل المشاريع والنسخ في حجم PostgreSQL المسمى `nasaq_database`. تجنّب حذف الأحجام. تحفظ خدمة `backup` نسخة يومية من القاعدتين في `.local/backups` وتُبقي آخر 14. انسخها بعيدًا عن الجهاز، واحفظ المفاتيح في مكان آخر. خطوات الاسترجاع في [Backups](#backups)، والتشغيل على سيرفر في [Running on a server](#running-on-a-server). لا تنشر نسخة التطوير على الإنترنت. عنوان الاستماع مقيد بـ `127.0.0.1`، ولا يفتح عامل المسودات أي منفذ، لكنه يتصل بالإنترنت ليستخدم موديل المسودات.
 
 ### تسجيل الدخول عبر Idenplane
 
@@ -177,10 +227,11 @@ docker compose stop
 - يدخل نَسَق شخص واحد فقط: أول حساب له الدور `nasaq-owner` يُربط بالمالك، ويُفحص الدور عند كل دخول. التسجيل الذاتي مغلق.
 - لربط المالك بحساب آخر، احذف الربط القديم ثم أعطِ الحساب الجديد الدور وادخل به:
   `docker compose exec web python manage.py shell -c "from idenplane.integrations.django.models import Identity; Identity.objects.all().delete()"`
+- شكل صفحات الدخول في `ops/theme/`. النسخ المثبتة قبله تختاره من لوحة Idenplane: إعدادات الـ realm، ثم Login theme وAccount theme، القيمة `nasaq`.
 - سحب الدور لا ينهي جلسة مفتوحة. أنهِها من لوحة Idenplane أيضًا.
-- لا يوجد خادم بريد، فلا يظهر رابط «Forgot password». أعد تعيين كلمة المرور من لوحة الإدارة.
+- لا يوجد خادم بريد، فلا يظهر رابط «نسيت كلمة المرور». أعد تعيين كلمة المرور من لوحة الإدارة.
 - العنوان يعمل بـ HTTP لأنه مقيد بالجهاز. يرفض نَسَق هذا في الإنتاج.
-- النسخ الاحتياطي يحتاج قاعدة `auth-db` مع الملفين `.local/auth_secret_key` و`.local/auth_salt`. دونهما لا تُقرأ الأسرار المخزنة فيها.
+- استرجاع نسخة احتياطية يحتاج قاعدة `auth-db` مع الملفين `.local/auth_secret_key` و`.local/auth_salt`. دونهما لا تُقرأ الأسرار المخزنة فيها.
 
 ### البروفايدرز والبيئة
 
@@ -216,12 +267,16 @@ docker compose stop
 2. من `/admin/browser/` اختر الموديل، واكتب حساب الموقع ومهاراتك وأسعارك ووقتك، ثم فعّل المتصفح.
 3. من الصفحة الرئيسية اكتب الهدف وتابع كل خطوة مع صورة الصفحة.
 
-- يقرأ ويفتح الروابط ويكتب في الخانات وحده. أي زر يرسل نموذجًا يغيّر بيانات ينتظر موافقتك، وترى ما سيُرسل بالضبط. إذا تغيّرت الصفحة قبل الإرسال لا يُرسل شيء، ويطلب موافقتك من جديد.
+- يقرأ ويفتح الروابط ويكتب في الخانات وحده. أي زر يرسل نموذجًا يغيّر بيانات ينتظر موافقتك إلا ما سمحت به، وترى ما سيُرسل بالضبط. إذا تغيّرت الصفحة قبل الإرسال لا يُرسل شيء، ويطلب موافقتك من جديد.
 - عندما تصحح له أو تجيب عن سؤال، علّم على «افتكرها للمرات الجاية» لتحفظ درسًا، واكتبه كقاعدة عامة. يصل إلى المهام التالية، وتشيله من «شغله».
 - المتصفح هو Chromium في حاوية `browser` منفصلة عن متصفحك وحساباتك وملفاتك. لا يعرف إلا عنوان الـ simulator، ويُسقط أي طلب يغيّر بيانات لم توافق عليه. يبدأ كل مهمة بملف تصفح فارغ.
 - يصل إلى الموديل نص الصفحات وما كتبته عن نفسك والدروس وخطوات المهمة. لا تصل إليه كلمة مرور الموقع، وهي مشفّرة في القاعدة، ولا ملاحظات المشاريع.
 - كل خطوة نداء واحد للموديل. لكل مهمة حد للخطوات وللتكلفة، ولا يحسب حد التكلفة الموديلات التي ليس لها سعر، ومنها الاشتراكات.
-- لا يرفع الملفات أو ينزلها، ولا يبدأ مهمة وحده. قبل استخدام شيء كهذا في موقع حقيقي راجع شروطه بشأن الأتمتة والحسابات.
+- **الملفات:** يقرأ ملفات العميل النصية، ويكتب ملفات التسليم ويرفقها. تراها قبل الإرسال، وتبقى في صفحة المهمة. لا يشغّل كودًا ولا يعمل صورًا أو ملفات Office.
+- **الصلاحيات:** علّم على «متسألنيش تاني» وقت الموافقة ليضغط هذا الزر وحده بعد ذلك، بحد يومي. تراجعها وتسحبها من «الصلاحيات». لا ترى النص قبل إرساله بعدها، فلا تعطها إلا لما تثق فيه.
+- **المواعيد:** هدف يبدأه وحده كل مدة تختارها، بنفس حدود أي مهمة. وما تضيفه أثناء شغله ينتظر دوره.
+- **التنبيهات:** «نبّهني لما يحتاجني» تحت اسمك ينبهك عندما يحتاجك أو يخلص، ما دامت الصفحة مفتوحة.
+- قبل استخدام شيء كهذا في موقع حقيقي راجع شروطه بشأن الأتمتة والحسابات.
 
 ### الشخصية
 
@@ -242,7 +297,7 @@ uvx ruff format --check .
 docker compose exec web python manage.py makemigrations --check --dry-run
 ```
 
-يستخدم الاختبار قاعدة PostgreSQL مؤقتة منفصلة على شبكة اختبار. يشمل التزامن وعزل ذاكرة المشاريع وحماية المراجعة القديمة وفشل التوليد واستعادة المسار بعد الإيقاف، مع اختبار للواجهات عبر عميل Django. الاختبارات الآلية لا تقيس جودة الصياغة أو جدواها التجارية.
+يشغّل GitHub هذه الفحوص كلها على كل Pull Request (`.github/workflows/tests.yml`)، ومعها مقارنة ملفات JavaScript المبنية بمصدرها. يستخدم الاختبار قاعدة PostgreSQL مؤقتة منفصلة على شبكة اختبار. يشمل التزامن وعزل ذاكرة المشاريع وحماية المراجعة القديمة وفشل التوليد واستعادة المسار بعد الإيقاف، مع اختبار للواجهات عبر عميل Django. الاختبارات الآلية لا تقيس جودة الصياغة أو جدواها التجارية.
 
 ### خريطة الشيفرة
 
@@ -262,6 +317,8 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 | `desk/delegation.py` | تخطيط الطلب وتنفيذ خطواته وجمع نتائجها |
 | `desk/work.py` و`desk_*.html` و`app.js` | الصفحة الواحدة: الحالة الحية وقرارات المالك واللوحة الجانبية |
 | `desk/missions.py` | خطوات المهمة في المتصفح والموافقات والدروس |
+| `desk/files.py` | ملفات المهمة: المسموح منها، وما كتبه وما جاءه وما سُلّم |
+| `desk/permits.py` و`desk/routines.py` | الأزرار المسموح له بها وحدّها اليومي، والمهام التي تبدأ في موعدها |
 | `desk/browser.py` و`ops/browser/` | الاتصال بالمتصفح، وحاويته المعزولة وقواعد منع الإرسال |
 | `desk/team.py` | الـ Agents وإعدادات الـ Orchestrator وقاعدة الخصوصية بينهم |
 | `desk/usage.py` | حجز التكلفة وحد الصرف الشهري وملخص الاستهلاك |
@@ -271,6 +328,9 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 | `desk/templates/` و`desk/static/` | واجهة عربية بموارد محلية، مع ترخيص الخطوط في `plex-license.txt` و`alexandria-license.txt` |
 | `desk/looks.py` و`desk/appearance.py` | الأشكال الجاهزة وعمل الشكل من الصورة |
 | `ops/bridge.py` | تشغيل Claude Code وCodex على الجهاز للرد من الاشتراك، في التطوير فقط |
+| `ops/backup.sh` | النسخ اليومية وفحصها |
+| `compose.production.yaml` و`ops/Caddyfile` | التشغيل على سيرفر بـ HTTPS |
+| `ops/theme/` | شكل صفحات الدخول في Idenplane |
 | `nasaq/` و`ops/` | الإعدادات وأسرار الخدمات وتهيئة PostgreSQL |
 
 بعد تحديث `requirements.in` أعد توليد ملف الاعتمادات المثبّتة بالبصمات ثم أعد الاختبارات والبناء.

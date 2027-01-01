@@ -116,7 +116,8 @@ $('workPane').onclick = (event) => {
   // The decision is about what is on the screen, even if something newer just arrived.
   const shown = button.closest('[data-mission]')?.dataset;
   const about = { mission: shown?.mission ?? now.mission, move: shown?.move ?? now.move };
-  if (button.dataset.act) act(button.dataset.act, {}, about);
+  const always = button.dataset.act === 'approve' && $('head').querySelector('[data-always]')?.checked;
+  if (button.dataset.act) act(button.dataset.act, always ? { always: 1 } : {}, about);
   if ('sure' in button.dataset) {
     cancelling = about;
     $('sure').showModal();
@@ -241,12 +242,45 @@ function show(data, turn) {
   $('calls').hidden = !waits;
   document.title = (waits ? '● مستنيك · ' : '') + name;
   const said = SAID[data.state] ?? '';
-  if (before.state !== data.state || before.move !== data.move) $('spoken').textContent = said;
+  if (before.state !== data.state || before.move !== data.move || before.last !== data.last) {
+    $('spoken').textContent = said;
+    alertOwner(said);
+  }
   $('drafts').hidden = !data.drafts;
   $('drafts').textContent = data.drafts;
   $('drafts').title = `مسودات للمراجعة: ${data.drafts}`;
 }
 const name = document.title;
+
+// ——— A notice from the browser when he needs the owner and the page is not in view.
+const ALERTS = 'nasaq.alerts';
+const alerting = () =>
+  'Notification' in window && Notification.permission === 'granted' && localStorage.getItem(ALERTS) === '1';
+function alertOwner(said) {
+  if (!said || !document.hidden || !alerting()) return;
+  const notice = new Notification(name, { body: said, tag: 'nasaq', dir: 'rtl', lang: 'ar' });
+  notice.onclick = () => {
+    window.focus();
+    view('work');
+    notice.close();
+  };
+}
+function showAlerts() {
+  const blocked = !('Notification' in window) || Notification.permission === 'denied';
+  $('alerts').disabled = blocked;
+  $('alerts').setAttribute('aria-pressed', alerting());
+  $('alerts').lastElementChild.textContent = blocked
+    ? 'التنبيهات مقفولة من المتصفح'
+    : alerting()
+      ? 'التنبيهات شغالة · دوس تقفلها'
+      : 'نبّهني لما يحتاجني';
+}
+$('alerts').onclick = async () => {
+  if (alerting()) localStorage.removeItem(ALERTS);
+  else if ((await Notification.requestPermission()) === 'granted') localStorage.setItem(ALERTS, '1');
+  showAlerts();
+};
+showAlerts();
 async function refresh() {
   const turn = ++order;
   try {
@@ -264,7 +298,7 @@ async function refresh() {
 (function poll() {
   setTimeout(
     async () => {
-      if (!document.hidden && !sending) await refresh();
+      if ((!document.hidden || alerting()) && !sending) await refresh();
       poll();
     },
     now.state === 'active' && !now.paused ? 1500 : 4000,

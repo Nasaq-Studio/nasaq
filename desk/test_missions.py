@@ -248,12 +248,12 @@ class LimitTests(MissionSetup, TestCase):
 
     def test_one_open_mission(self):
         mission = self.start()
-        with self.assertRaises(Conflict):
-            self.start()
+        self.assertEqual(self.start().state, "queued")
         with self.assertRaises(IntegrityError), transaction.atomic():
             Mission.objects.create(goal="x", max_moves=1, max_cost=1)
         missions.cancel(mission.pk)
-        self.start()
+        self.step(says("back"))
+        self.assertEqual(Mission.objects.get(state="active").goal, "Find a job")
 
     def test_its_notes_are_its_memory(self):
         mission = self.start()
@@ -356,7 +356,9 @@ class PageTests(MissionSetup, TestCase):
         self.save(enabled=False)
         now = self.live()
         self.assertEqual((now["state"], now["mode"]), ("setup", ""))
-        self.assertIn(reverse("operator"), now["screen"])
+        self.assertIn(reverse("new"), now["screen"])  # A server has no browser.
+        with override_settings(BROWSER_URL="http://browser"):
+            self.assertIn(reverse("operator"), self.live()["screen"])
 
     def test_lessons(self):
         self.client.post(reverse("lessons"), {"body": "اقرأ الشغلانة كاملة"})

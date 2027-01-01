@@ -22,8 +22,14 @@ BROWSER_URL = os.getenv("NASAQ_BROWSER", "") if ENVIRONMENT == "development" els
 SECRET_KEY = "build-only" if BUILDING else secret("django_key")
 DEBUG = False
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
-if ENVIRONMENT == "development":
-    ALLOWED_HOSTS.append("web")  # Idenplane reports sign-outs inside Compose.
+ALLOWED_HOSTS.append("web")  # Idenplane reports sign-outs inside Compose.
+HOST = os.getenv("NASAQ_HOST", "") if ENVIRONMENT == "production" else ""
+if HOST:
+    # Caddy ends HTTPS and sets this header itself, so a visitor cannot send it.
+    ALLOWED_HOSTS.append(HOST)
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_HSTS_SECONDS = 365 * 24 * 3600
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",

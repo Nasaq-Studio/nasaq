@@ -102,14 +102,14 @@ class SignInTests(TestCase):
         self.assertEqual(get_user_model().objects.count(), 1)
         other = Client()
         response = self.finish(person("second", auth.OWNER_ROLE), other)
-        self.assertContains(response, "another Idenplane account", status_code=403)
+        self.assertContains(response, "بحساب Idenplane تاني", status_code=403)
         self.assertEqual(other.get("/projects/").status_code, 302)
         self.assertEqual(Identity.objects.count(), 1)
 
     def test_the_role_is_checked_at_every_sign_in(self):
         for roles in ((), ("nasaq",), ("Nasaq-Owner",)):
             response = self.finish(person("first", *roles))
-            self.assertContains(response, "nasaq-owner role", status_code=403)
+            self.assertContains(response, "<bdi>nasaq-owner</bdi>", status_code=403)
             self.assertContains(response, "/account", status_code=403)
         self.assertFalse(Identity.objects.exists())
         self.finish(person("first", auth.OWNER_ROLE))
@@ -119,13 +119,13 @@ class SignInTests(TestCase):
 
     def test_disabled_owner_and_failed_sign_in_are_refused(self):
         response = self.finish(SignInError("access_denied", "no"))
-        self.assertContains(response, "cancelled", status_code=403)
+        self.assertContains(response, "اتلغى", status_code=403)
         self.owner.is_active = False
         self.owner.save()
         response = self.finish(person("first", auth.OWNER_ROLE))
         self.assertContains(response, "disabled", status_code=403)
         response = self.client.get(reverse("idenplane:callback"), {"state": "other"})
-        self.assertContains(response, "could not be finished", status_code=400)
+        self.assertContains(response, "يمكن وقته خلص", status_code=400)
 
     def test_never_returns_to_another_site(self):
         for target in ("https://evil.example.com", "//evil.example.com", "/\\evil.com"):
@@ -139,7 +139,7 @@ class SignInTests(TestCase):
         error = IdenplaneError("down")
         with patch.object(oidc_client(), "begin", side_effect=error):
             response = self.client.get(reverse("idenplane:login"))
-        self.assertContains(response, "did not answer", status_code=503)
+        self.assertContains(response, "مابتردش", status_code=503)
         sign_in(self.client, self.owner)
         self.assertEqual(self.client.get("/projects/").status_code, 200)
 

@@ -2,7 +2,7 @@ import unicodedata
 
 from django import forms
 
-from .models import Brief, Fact, ModelEntry, Persona, Project
+from .models import Brief, Fact, ModelEntry, Persona, Project, Routine
 
 
 class ProjectForm(forms.Form):
@@ -288,6 +288,27 @@ class SuggesterForm(forms.Form):
     def __init__(self, *args, entries, current, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["primary"].queryset = model_rows(entries, current)
+
+
+class RoutineForm(forms.Form):
+    goal = forms.CharField(
+        label="يعمل إيه؟",
+        max_length=1000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 3,
+                "placeholder": "مثال: شوف الرسايل والعقود، ورد على اللي محتاج رد",
+            }
+        ),
+    )
+    every = forms.TypedChoiceField(
+        label="كل قد إيه؟", choices=Routine.EVERY, coerce=int, initial=24
+    )
+    at = forms.TimeField(
+        label="أول مرة الساعة كام؟",
+        initial="09:00",
+        widget=forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+    )
 
 
 class OperatorForm(forms.Form):

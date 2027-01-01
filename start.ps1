@@ -34,7 +34,7 @@ try {
             docker compose --profile test stop test-db
         }
     } else {
-        $services = @("auth", "web", "worker", "browser") + @(if ($LocalModel) { "brain" })
+        $services = @("auth", "web", "worker", "browser", "backup") + @(if ($LocalModel) { "brain" })
         docker compose up -d --no-build --wait @services
         if ($LASTEXITCODE -ne 0) { throw "Startup failed. Inspect docker compose logs." }
         if ($Subscriptions) {

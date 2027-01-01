@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import json
 import logging
+import mimetypes
 import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -20,7 +21,8 @@ from playwright.sync_api import Error, sync_playwright
 SITE = "http://simulator.test"
 TARGET = os.getenv("SIMULATOR", "host.docker.internal:8200")
 PORT = 8900
-MAX_REQUEST = 100_000
+MAX_REQUEST = 4_000_000  # Files to attach come this way.
+MAX_FILE = 2_000_000
 MAX_TEXT = 30_000
 WAIT = 10_000
 READ = (Path(__file__).parent / "page.js").read_text(encoding="utf-8")
@@ -31,7 +33,7 @@ FORM = """(button) => {
   const method = button.getAttribute("formmethod") || form.getAttribute("method") || "get";
   if (method.toLowerCase() !== "post") return null;
   const clean = (text) => (text || "").replace(/\\s+/g, " ").trim();
-  const fields = [];
+  const fields = [], files = [];
   for (const e of form.elements) {
     if (!e.name || e === button || ["hidden", "submit", "button"].includes(e.type)) continue;
     if (["checkbox", "radio"].includes(e.type) && !e.checked) continue;
@@ -39,14 +41,24 @@ FORM = """(button) => {
     let value = e.value;
     if (e.tagName === "SELECT") value = clean(e.selectedOptions[0]?.text);
     if (e.type === "password") value = "(hidden)";
-    if (e.type === "file") value = [...e.files].map((file) => file.name).join(", ");
+    if (e.type === "file") {
+      value = [...e.files].map((file) => file.name).join(", ");
+      if (value) files.push(...(e.nasaqFiles ?? ["unknown"]));
+    }
     fields.push([label, value]);
   }
   return {
     button: clean(button.innerText || button.value),
-    sends: [button.formAction || form.action, button.name, button.value],
+    // Read from the attributes: the properties give the page itself, or a field of
+    // the form that happens to be called "action".
+    sends: [
+      new URL(button.getAttribute("formaction") || form.getAttribute("action") || "", location.href).href,
+      button.name,
+      button.value,
+    ],
     valid: form.noValidate || form.checkValidity(),
     fields,
+    files,
   };
 }"""
 log = logging.getLogger("browser")
@@ -63,6 +75,7 @@ class Browser:
         self.mission = None
         self.view = 0
         self.writing = False
+        self.downloads = []
 
     def _guard(self, route):
         request = route.request
@@ -81,7 +94,6 @@ class Browser:
         )
         context = self.chromium.new_context(
             viewport={"width": 1100, "height": 800},
-            accept_downloads=False,
             service_workers="block",
         )
         context.set_default_timeout(WAIT)
@@ -91,6 +103,7 @@ class Browser:
             "page", lambda page: page != self.page and self.page and page.close()
         )
         self.page = context.new_page()
+        self.page.on("download", self.downloads.append)
         self._open("/login/")
         try:
             self.writing = True
@@ -166,6 +179,50 @@ class Browser:
             raise Failure("not_filled") from None
         return {}
 
+    def attach(self, view, number, files):
+        """Put files in a file field. Nothing is sent until the form is."""
+        if view != self.view:
+            raise Failure("changed")
+        item = self._find(number)
+        rows = [(str(row["name"]), base64.b64decode(row["body"])) for row in files]
+        try:
+            if item.evaluate("e => e.type") != "file":
+                raise Failure("not_filled")
+            item.set_input_files(
+                [
+                    {
+                        "name": name,
+                        "mimeType": mimetypes.guess_type(name)[0] or "text/plain",
+                        "buffer": body,
+                    }
+                    for name, body in rows
+                ]
+            )
+            # What the field holds, so that an approval covers the content too.
+            item.evaluate(
+                "(e, digests) => { e.nasaqFiles = digests }",
+                [hashlib.sha256(body).hexdigest() for _, body in rows],
+            )
+        except Error:
+            raise Failure("not_filled") from None
+        return {}
+
+    def _download(self, before):
+        """The file that a click brought, if the page stayed where it was."""
+        try:
+            if not self.downloads and self.page.url == before:
+                self.page.wait_for_event("download", timeout=1500)
+        except Error:
+            return {}
+        if not self.downloads:
+            return {}
+        item = self.downloads[-1]
+        path = item.path()
+        if not path or path.stat().st_size > MAX_FILE:
+            raise Failure("bad_file")
+        body = base64.b64encode(path.read_bytes()).decode()
+        return {"file": {"name": item.suggested_filename[:100], "body": body}}
+
     def click(self, view, number, approved=None):
         """Click, or describe the form first when the click would change data."""
         if view != self.view:
@@ -185,8 +242,12 @@ class Browser:
                 self.writing = True
             elif approved is not None:
                 raise Failure("changed")
+            before, self.downloads[:] = self.page.url, []
+            opens = not form and item.evaluate("e => e.tagName === 'A'")
             item.click()
             self.page.wait_for_load_state()
+            if opens:
+                return self._download(before)
         except Error:
             # After an approved click the site may have received the form.
             raise Failure("unsure" if self.writing else "not_clicked") from None
@@ -213,6 +274,8 @@ def perform(browser, path, data):
         return browser.look()
     if path == "/fill":
         return browser.fill(data["view"], data["fields"])
+    if path == "/attach":
+        return browser.attach(data["view"], data["n"], data["files"])
     if path == "/click":
         return browser.click(data["view"], data["n"], data.get("approved"))
     if path == "/back":

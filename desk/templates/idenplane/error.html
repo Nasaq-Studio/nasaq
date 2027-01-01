@@ -1,10 +1,10 @@
 {% load static %}<!doctype html>
-<html lang="en" dir="ltr">
+<html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0a0a09">
-  <title>Sign-in problem · Nasaq</title>
+  <title>مشكلة في الدخول · نَسَق</title>
   <link rel="icon" href="{% static 'nasaq.svg' %}">
   <link rel="stylesheet" href="{% static 'app.css' %}">
 </head>
@@ -13,18 +13,18 @@
   <main class="signin">
     <div class="seat">{% static 'avatar/nasaq/portrait.webp' as portrait %}{% include "figure.html" %}</div>
     <div class="enter">
-      <h1>You are not signed in</h1>
+      <h1>الدخول <em>ماكملش</em></h1>
       <p role="alert">
-        {% if error == "temporarily_unavailable" %}The sign-in service did not answer. Check that Docker is running, then run start.ps1 again.
-        {% elif error == "not_owner" %}This account does not have the nasaq-owner role in Idenplane.
-        {% elif error == "already_linked" %}Nasaq already belongs to another Idenplane account.
-        {% elif error == "user_disabled" %}The owner account is disabled in Nasaq.
-        {% elif error == "access_denied" %}The sign-in was cancelled.
-        {% else %}This sign-in could not be finished. It may have expired.{% endif %}
+        {% if error == "temporarily_unavailable" %}خدمة الدخول مابتردش. اتأكد إن Docker شغال، وشغّل <bdi>start.ps1</bdi> تاني.
+        {% elif error == "not_owner" %}الحساب ده مش معاه دور <bdi>nasaq-owner</bdi> في Idenplane.
+        {% elif error == "already_linked" %}نَسَق مربوط بحساب Idenplane تاني.
+        {% elif error == "user_disabled" %}حساب المالك متوقف في نَسَق.
+        {% elif error == "access_denied" %}الدخول اتلغى.
+        {% else %}الدخول ماكملش. يمكن وقته خلص، جرّب تاني.{% endif %}
       </p>
-      <a class="primary" href="{% url 'idenplane:login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}">Try again →</a>
-      {% if error == "not_owner" or error == "already_linked" %}<p>To use another account, <a href="{{ account_url }}">sign out of this one in Idenplane</a> first.</p>{% endif %}
-      <small>Code: {{ error }}</small>
+      <a class="primary" href="{% url 'idenplane:login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}">جرّب تاني</a>
+      {% if error == "not_owner" or error == "already_linked" %}<p>عشان تستخدم حساب تاني، <a href="{{ account_url }}">اخرج من ده في Idenplane</a> الأول.</p>{% endif %}
+      <small>الكود: <bdi>{{ error }}</bdi></small>
     </div>
   </main>
 </body>
