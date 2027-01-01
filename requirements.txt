@@ -402,9 +402,9 @@ httpx2-jsfetch==1.0 ; sys_platform == 'emscripten' \
     --hash=sha256:70a0e3eabfef7cce5ad9c629f7d01ca05e418f586646f4ddf14782e4c1454c60 \
     --hash=sha256:cb916b707601e69a07721aabc8f3f6659be3a6893bc1ff5c6f9e02241df2da32
     # via httpx2
-idenplane==0.8.0 \
-    --hash=sha256:9e4b4286370754d886c34fbad0615ee65defa1d3c8bb8aedf6affb1cf794696b \
-    --hash=sha256:de1348367269b485f28cc2a51a2f82672c5a7578f0bcf7114af02545c682be25
+idenplane==0.8.1 \
+    --hash=sha256:29b13e8921f3aad67f619bb195ed9c87cc9b5da634a25cd8c2d9313d690941c2 \
+    --hash=sha256:341aed733b4ab058ad45da57bbda61afa987ed02d9e112ba402f75b3414a36f9
     # via -r requirements.in
 idna==3.22 \
     --hash=sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed \

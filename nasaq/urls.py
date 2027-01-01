@@ -5,7 +5,7 @@ from desk import auth, portal, studio, views, work
 urlpatterns = [
     path("health/", views.health, name="health"),
     path("login/", auth.welcome, name="login"),
-    path("auth/", include((auth.urlpatterns, "idenplane"))),
+    path("auth/", include("idenplane.integrations.django.urls")),
     path("", studio.room, name="room"),
     path("studio/<int:pk>/status/", studio.status, name="studio-status"),
     path("studio/<int:pk>/reply/", studio.send, name="studio-reply"),

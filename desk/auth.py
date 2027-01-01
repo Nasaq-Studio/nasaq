@@ -8,12 +8,11 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_not_required
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.urls import path, reverse
+from django.urls import reverse
 from django.utils.http import urlencode
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET
-from idenplane.integrations.django import views
 from idenplane.integrations.django.backends import IdenplaneBackend
 from idenplane.integrations.django.conf import oidc_client
 from idenplane.integrations.django.models import Identity
@@ -46,19 +45,6 @@ class IdenplaneOwnerBackend(IdenplaneBackend):
 def account(request):
     """Where the owner changes the password, adds a second factor or signs out."""
     return {"account_url": settings.IDENPLANE["ISSUER"] + "/account"}
-
-
-# LoginRequiredMiddleware would send these to the sign-in page, and so in a circle.
-urlpatterns = [
-    path("login/", login_not_required(views.login), name="login"),
-    path("callback/", login_not_required(views.callback), name="callback"),
-    path("logout/", login_not_required(views.logout), name="logout"),
-    path(
-        "backchannel-logout/",
-        login_not_required(views.backchannel_logout),
-        name="backchannel_logout",
-    ),
-]
 
 
 @never_cache
