@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "realms": [
+    {
+      "version": 2,
+      "realm": {
+        "name": "nasaq",
+        "displayName": "Nasaq",
+        "registrationAllowed": false,
+        "passwordMinLength": 12,
+        "loginTheme": "midnight",
+        "accountTheme": "midnight"
+      },
+      "clients": [
+        {
+          "clientId": "nasaq-web",
+          "name": "Nasaq",
+          "clientSecret": "${env:NASAQ_CLIENT_SECRET}",
+          "redirectUris": [
+            "http://127.0.0.1:18080/auth/callback/",
+            "http://localhost:18080/auth/callback/"
+          ],
+          "postLogoutRedirectUris": [
+            "http://127.0.0.1:18080/login/",
+            "http://localhost:18080/login/"
+          ],
+          "backchannelLogoutUri": "http://web:8000/auth/backchannel-logout/",
+          "grantTypes": ["authorization_code"]
+        }
+      ],
+      "roles": [{ "name": "nasaq-owner" }],
+      "users": [
+        {
+          "username": "owner",
+          "initialPassword": "${env:NASAQ_OWNER_PASSWORD}",
+          "roles": [{ "name": "nasaq-owner" }]
+        }
+      ]
+    }
+  ]
+}

@@ -20,6 +20,8 @@ BRIDGE_URL = os.getenv("NASAQ_BRIDGE", "") if ENVIRONMENT == "development" else 
 SECRET_KEY = "build-only" if BUILDING else secret("django_key")
 DEBUG = False
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+if ENVIRONMENT == "development":
+    ALLOWED_HOSTS.append("web")  # Idenplane reports sign-outs inside Compose.
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -27,7 +29,8 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django.contrib.humanize",
-    "desk",
+    "desk",  # Before the next one, to replace its error page.
+    "idenplane.integrations.django",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -36,6 +39,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "idenplane.integrations.django.middleware.SignInMiddleware",
     "django.contrib.auth.middleware.LoginRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -50,6 +54,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "desk.auth.account",
             ]
         },
     }
@@ -68,12 +73,26 @@ if not BUILDING:
     }
 
 LOGIN_URL = "login"
-AUTHENTICATION_BACKENDS = ["desk.auth.OwnerBackend"]
+AUTHENTICATION_BACKENDS = ["desk.auth.IdenplaneOwnerBackend"]
+ISSUER = os.getenv("NASAQ_ISSUER", "")
+if not ISSUER:
+    if not (BUILDING or TESTING):
+        raise ImproperlyConfigured("NASAQ_ISSUER must be the address of the realm.")
+    ISSUER = "http://localhost/realms/test"
+IDENPLANE = {
+    "ISSUER": ISSUER,
+    "CLIENT_ID": "nasaq-web",
+    # Only the web service has this file.
+    "CLIENT_SECRET": secret("auth_client", required=False),
+    # The development address has no certificate and never leaves this computer.
+    "ALLOW_INSECURE_HTTP": ENVIRONMENT == "development",
+}
 LOGIN_REDIRECT_URL = "room"
 LOGOUT_REDIRECT_URL = "login"
 SESSION_COOKIE_NAME = "nasaq_session"
 CSRF_COOKIE_NAME = "nasaq_csrf"
-SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Strict"
+SESSION_COOKIE_SAMESITE = "Lax"  # The browser comes back from Idenplane with it.
+CSRF_COOKIE_SAMESITE = "Strict"
 SESSION_COOKIE_AGE = 8 * 3600
 SECURE_REFERRER_POLICY = "same-origin"
 LANGUAGE_CODE = "ar"

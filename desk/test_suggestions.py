@@ -12,6 +12,7 @@ from . import conversation, memory, providers, services, suggestions
 from .adapters import ProviderError, Reply
 from .errors import Conflict
 from .models import Call, Event, Fact, Project, Suggester, Suggestion, Turn
+from .test_signin import sign_in
 from .test_team import TeamSetup
 
 
@@ -300,15 +301,14 @@ class SuggestionPageTests(SuggestionSetup, TestCase):
         self.assertEqual(self.client.post(url, {"action": "x"}).status_code, 400)
         self.assertEqual(self.client.get(url).status_code, 405)
 
-    def test_settings_need_a_password_and_a_usable_model(self):
+    def test_settings_need_a_recent_sign_in_and_a_usable_model(self):
         url = reverse("suggester")
         self.assertRedirects(
             self.client.get(url),
-            f"{reverse('portal-confirm')}?next=%2Fadmin%2Fsuggestions%2F",
+            "/auth/login/?next=%2Fadmin%2Fsuggestions%2F&max_age=600",
+            fetch_redirect_response=False,
         )
-        session = self.client.session
-        session["confirmed_at"] = timezone.now().timestamp()
-        session.save()
+        sign_in(self.client, self.owner)
         self.assertContains(
             self.client.post(url, {"enabled": "on"}), "اختر موديلًا أولًا"
         )

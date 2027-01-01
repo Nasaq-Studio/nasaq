@@ -10,7 +10,7 @@ Set-Location -LiteralPath 'D:\Digital Human'
 Get-Content -Raw 'D:\Digital Human\.local\owner_password'
 ```
 
-Use the last command privately if you need the original password. Open [the studio](http://127.0.0.1:18080/) in Chrome or Edge and sign in. First startup downloads roughly 200 MB of pinned speech models plus Docker images and dependencies. Subsequent starts verify the weights locally. No GPU is required. Then choose a model as described in [AI models](#ai-models). Until you do, notes and status work but chat and drafts do not.
+Use the last command privately if you need the original password. Open [the studio](http://127.0.0.1:18080/) in Chrome or Edge and choose **Sign in with Idenplane**. The user is `owner`. First startup downloads roughly 200 MB of pinned speech models plus Docker images and dependencies. Subsequent starts verify the weights locally. No GPU is required. Then choose a model as described in [AI models](#ai-models). Until you do, notes and status work but chat and drafts do not.
 
 1. Click **Listen** to hear the greeting. Use **Talk to Nasaq** for one turn. Allow the microphone and pause to send, or click **Finish turn**. Recording stops after 28 seconds. If the text box already contains a message, the transcript is appended for editing.
 2. **Hands-free** starts a voice conversation and reopens the mic after each spoken reply. Use the square Stop button or Escape to end it. Hiding the tab also stops capture. Stopping playback cannot undo a message or a draft already submitted. The corner button enlarges the character.
@@ -91,7 +91,7 @@ The upgrade adds the former Qwen and DeepSeek choices as disabled providers if y
 Get-Content -Raw .\.local\owner_password
 ```
 
-افتح [مساحة العمل](http://127.0.0.1:18080/) وأدخل كلمة المرور محليًا. اسم الحساب `owner` مضمّن في صفحة الدخول. تُنشأ بيانات الدخول عند التهيئة الأولى. لا تشارك محتويات `.local` أو تضعها في Git. لا تعدّل الملفات يدويًا لتغيير كلمات المرور، فالحسابات القائمة لا تُعاد تهيئتها عند التشغيل. إن غيّرت كلمة مرور المالك عبر `docker compose exec web python manage.py changepassword owner` تتوقف كلمة المرور الأولية عن العمل.
+افتح [مساحة العمل](http://127.0.0.1:18080/) واضغط «Sign in with Idenplane»، ثم ادخل باسم `owner` وكلمة المرور. تُنشأ بيانات الدخول عند التهيئة الأولى. لا تشارك محتويات `.local` أو تضعها في Git. لا تعدّل الملفات يدويًا لتغيير كلمات المرور، فالحسابات القائمة لا تُعاد تهيئتها عند التشغيل. غيّر كلمة المرور من «حسابي» أعلى الصفحة، وعندها تتوقف كلمة المرور الأولية عن العمل.
 
 للتشغيل على Linux من مجلد المشروع استخدم الأوامر التالية.
 
@@ -124,11 +124,25 @@ docker compose stop
 
 زر إيقاف العامل في اللوحة يحفظ التوقف في القاعدة بين مرات التشغيل. أزرار التحكم لا تلغي العمل المنتهي. يبقى سجل المشاريع والنسخ في حجم PostgreSQL المسمى `nasaq_database`. تجنّب حذف الأحجام. لا توجد نسخ احتياطية مجدولة حاليًا. لا تنشر الواجهة على الإنترنت. عنوان الاستماع مقيد بـ `127.0.0.1`، ولا يفتح عامل المسودات أي منفذ، لكنه يتصل بالإنترنت ليستخدم موديل المسودات.
 
+### تسجيل الدخول عبر Idenplane
+
+لا يحفظ نَسَق كلمات مرور. يشغّل `compose.yaml` نسخة [Idenplane](https://idenplane.com) 1.8.0 على جهازك بقاعدة بيانات منفصلة، ويقرأ `ops/idenplane.json` مرة واحدة عند أول تشغيل لإنشاء الـ realm والمستخدم `owner`.
+
+- **حسابك** على `http://auth.localhost:18082/realms/nasaq/account`، ومنه تغيّر كلمة المرور وتفعّل التحقق بخطوتين وتنهي جلسات الأجهزة.
+- **لوحة إدارة Idenplane** على `http://auth.localhost:18082/console`. اسم المستخدم `admin` وكلمة المرور في `.local/auth_admin_password`. تطلب تفعيل التحقق بخطوتين عند أول دخول.
+- يدخل نَسَق شخص واحد فقط: أول حساب له الدور `nasaq-owner` يُربط بالمالك، ويُفحص الدور عند كل دخول. التسجيل الذاتي مغلق.
+- لربط المالك بحساب آخر، احذف الربط القديم ثم أعطِ الحساب الجديد الدور وادخل به:
+  `docker compose exec web python manage.py shell -c "from idenplane.integrations.django.models import Identity; Identity.objects.all().delete()"`
+- سحب الدور لا ينهي جلسة مفتوحة. أنهِها من لوحة Idenplane أيضًا.
+- لا يوجد خادم بريد، فلا يعمل «Forgot password». أعد تعيين كلمة المرور من لوحة الإدارة.
+- العنوان يعمل بـ HTTP لأنه مقيد بالجهاز. يرفض نَسَق هذا في الإنتاج.
+- النسخ الاحتياطي يحتاج قاعدة `auth-db` مع الملفين `.local/auth_secret_key` و`.local/auth_salt`. دونهما لا تُقرأ الأسرار المخزنة فيها.
+
 ### البروفايدرز والبيئة
 
 من صفحة «البروفايدرز» على `/admin/` تضيف Anthropic أو أي خدمة متوافقة مع OpenAI، أو اشتراكك في Claude أو ChatGPT أثناء التطوير، وتحفظ المفتاح إن لزم، وتجلب موديلاتها وتختبرها وتضبط أسعارها، ثم تفعّلها أو تعطّلها. ومن «الموديل المستخدم» تختار موديل المحادثة وموديل المسودات والبديل لكل منهما. يسري الاختيار من الرسالة التالية.
 
-- تطلب شاشات الإضافة والتعديل الباسورد من جديد كل 10 دقائق، ويُقفل التأكيد 5 دقائق بعد 5 محاولات خاطئة.
+- تطلب شاشات الإضافة والتعديل تسجيل دخول لم يمر عليه 10 دقائق، وإلا أعادتك إلى Idenplane.
 - اختبار الموديل نداء حقيقي قد يحاسبك عليه البروفايدر. تعرض صفحة «الاستهلاك» رموز كل نداء وتكلفته دون نصه.
 - لكل بروفايدر حد صرف شهري. قبل كل نداء يحجز التطبيق أقصى تكلفة ممكنة، ويرفض النداء إذا كانت ستتجاوز الحد، ثم يسجل التكلفة الفعلية. إذا ضاع الرد يبقى الحجز محسوبًا.
 - الحد يحتاج إلى سعر الإدخال والإخراج. دونهما يعمل الموديل في التطوير بلا حد، ويُرفض في الإنتاج. الأسعار من إدخالك، فاضبط حدًا في حساب البروفايدر أيضًا.

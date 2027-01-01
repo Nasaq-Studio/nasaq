@@ -719,7 +719,7 @@ aside {
     url(avatar/portrait.png) center/auto 100% no-repeat,
     radial-gradient(ellipse at center, #7468b8, #423a77 53%, #151728);
 }
-.signin form {
+.signin .door {
   display: grid;
   align-content: center;
   padding: clamp(22px, 4vw, 48px);
@@ -737,18 +737,14 @@ aside {
 .signin [role='alert'] {
   color: #ffbaa9;
 }
-.signin input,
-.signin button {
-  min-width: 0;
+.signin .enter {
   border-radius: 12px;
-  background: #22253a;
-  border: 1px solid #434763;
   padding: 13px;
-}
-.signin button {
   background: #e4ddff;
   color: #261e50;
   font-weight: 600;
+  text-align: center;
+  text-decoration: none;
 }
 @media (max-width: 680px) {
   .signin {

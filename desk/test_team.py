@@ -1,6 +1,5 @@
 """The owner's agents: who may work together, and the team screens."""
 
-from time import time
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
@@ -15,6 +14,7 @@ from . import providers, team
 from .adapters import ProviderError, Reply
 from .errors import Conflict
 from .models import Agent, Call, Event, Orchestrator, Project, Provider, Runtime
+from .test_signin import sign_in
 
 LOCAL = "http://model:8080/v1"
 
@@ -159,9 +159,7 @@ class TeamServiceTests(TeamSetup, TestCase):
 
 class TeamPageTests(TeamSetup, TestCase):
     def confirm(self):
-        session = self.client.session
-        session["confirmed_at"] = time()
-        session.save()
+        sign_in(self.client, self.owner)
 
     def post(self, view, /, *args, **data):
         return self.client.post(reverse(view, args=args), data, follow=True)
@@ -174,7 +172,7 @@ class TeamPageTests(TeamSetup, TestCase):
             "instructions": "RoleText",
         } | changes
 
-    def test_pages_need_login_and_a_recent_password(self):
+    def test_pages_need_login_and_a_recent_sign_in(self):
         row = self.agent()
         urls = [
             reverse("agent-new"),
@@ -186,7 +184,7 @@ class TeamPageTests(TeamSetup, TestCase):
         self.assertContains(self.client.get(reverse("team")), "الـ Orchestrator معطّل")
         for url in urls:
             for response in (self.client.get(url), self.client.post(url, {})):
-                self.assertIn(reverse("portal-confirm"), response.headers["Location"])
+                self.assertIn(reverse("idenplane:login"), response.headers["Location"])
 
     def test_add_try_enable_change_and_disable(self):
         self.confirm()

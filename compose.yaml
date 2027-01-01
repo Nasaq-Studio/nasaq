@@ -7,6 +7,7 @@ x-app: &app
   environment:
     NASAQ_ENV: development
     NASAQ_BRIDGE: http://host.docker.internal:18081
+    NASAQ_ISSUER: http://auth.localhost:18082/realms/nasaq
   secrets: [app_password, django_key]
   read_only: true
   tmpfs: [/tmp]
@@ -73,12 +74,71 @@ services:
     <<: *app
     command: ["sh", "-ec", "python manage.py migrate --noinput && python manage.py bootstrap"]
     restart: "no"
-    secrets: [app_password, django_key, owner_password]
     depends_on:
       db: {condition: service_healthy}
+  # Sign-in. Its own database, so that either one can be restored alone.
+  auth-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: idenplane
+      POSTGRES_PASSWORD_FILE: /run/secrets/auth_db
+    secrets: [auth_db]
+    volumes: ["auth:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "idenplane"]
+      interval: 4s
+      timeout: 3s
+      retries: 25
+    restart: unless-stopped
+    networks: [identity]
+  auth:
+    image: idenplane/idenplane:1.8.0@sha256:92decd32d99272fa6e4de01927b22870fa318364f8fe4a46cfe14bb642015468
+    # It reads settings only from the environment, so the files are loaded here.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        read_secret() { cat "/run/secrets/$$1"; }
+        export DATABASE_URL="postgresql://idenplane:$$(read_secret auth_db)@auth-db:5432/idenplane"
+        export ADMIN_API_KEY="$$(read_secret auth_admin_key)"
+        export ADMIN_PASSWORD="$$(read_secret auth_admin_password)"
+        export WEBHOOK_SECRET_KEY="$$(read_secret auth_secret_key)"
+        export WEBHOOK_ENCRYPTION_SALT="$$(read_secret auth_salt)"
+        export NASAQ_CLIENT_SECRET="$$(read_secret auth_client)"
+        export NASAQ_OWNER_PASSWORD="$$(read_secret owner_password)"
+        exec /docker-entrypoint.sh
+    environment:
+      NODE_ENV: production
+      PORT: "18082"
+      # Browsers and containers must reach it by one name. Browsers send every
+      # .localhost name to this computer, and Compose resolves it for the containers.
+      BASE_URL: http://auth.localhost:18082
+      # Applied once, to an empty database. Change the realm in the console afterwards.
+      BOOTSTRAP_FILE: /etc/idenplane/bootstrap.json
+    secrets: [auth_db, auth_admin_key, auth_admin_password, auth_secret_key, auth_salt, auth_client, owner_password]
+    volumes: ["./ops/idenplane.json:/etc/idenplane/bootstrap.json:ro"]
+    ports: ["127.0.0.1:18082:18082"]
+    networks:
+      identity:
+      private: {aliases: [auth.localhost]}
+      front:
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:18082/health/ready"]
+      interval: 20s
+      start_interval: 2s
+      start_period: 90s
+      timeout: 5s
+      retries: 4
+    depends_on:
+      auth-db: {condition: service_healthy}
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
   web:
     <<: *app
-    secrets: [app_password, django_key, provider_key, bridge_token]
+    secrets: [app_password, django_key, provider_key, bridge_token, auth_client]
     depends_on:
       init: {condition: service_completed_successfully}
     volumes:
@@ -140,8 +200,10 @@ services:
 
 volumes:
   database:
+  auth:
 networks:
   private: {internal: true}
+  identity: {internal: true}
   front: {}
   tests: {internal: true}
 secrets:
@@ -152,3 +214,9 @@ secrets:
   test_password: {file: ./.local/test_password}
   provider_key: {file: ./.local/provider_key}
   bridge_token: {file: ./.local/bridge_token}
+  auth_db: {file: ./.local/auth_db}
+  auth_admin_key: {file: ./.local/auth_admin_key}
+  auth_admin_password: {file: ./.local/auth_admin_password}
+  auth_secret_key: {file: ./.local/auth_secret_key}
+  auth_salt: {file: ./.local/auth_salt}
+  auth_client: {file: ./.local/auth_client}

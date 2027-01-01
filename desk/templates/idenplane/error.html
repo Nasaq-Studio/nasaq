@@ -1,0 +1,30 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign-in problem · Nasaq Studio</title>
+  <link rel="icon" href="{% static 'nasaq.svg' %}">
+  <link rel="stylesheet" href="{% static 'studio.css' %}">
+</head>
+<body class="entry">
+  <main class="signin">
+    <div class="portrait" aria-hidden="true"></div>
+    <div class="door">
+      <span class="sub">Nasaq · Private AI Studio</span>
+      <h1>You are not signed in</h1>
+      <p role="alert">
+        {% if error == "temporarily_unavailable" %}The sign-in service did not answer. Check that Docker is running, then run start.ps1 again.
+        {% elif error == "not_owner" %}This account does not have the nasaq-owner role in Idenplane.
+        {% elif error == "already_linked" %}Nasaq already belongs to another Idenplane account.
+        {% elif error == "user_disabled" %}The owner account is disabled in Nasaq.
+        {% elif error == "access_denied" %}The sign-in was cancelled.
+        {% else %}This sign-in could not be finished. It may have expired.{% endif %}
+      </p>
+      <a class="enter" href="{% url 'idenplane:login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}">Try again →</a>
+      {% if error == "not_owner" or error == "already_linked" %}<p>To use another account, <a href="{{ account_url }}">sign out of this one in Idenplane</a> first.</p>{% endif %}
+      <small>Code: {{ error }}</small>
+    </div>
+  </main>
+</body>
+</html>

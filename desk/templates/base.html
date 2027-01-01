@@ -20,7 +20,8 @@
     <a href="{% url 'team' %}" {% if team %}aria-current="page"{% endif %}>الفريق</a>
     <a href="{% url 'persona' %}" {% if request.resolver_match.url_name == 'persona' %}aria-current="page"{% endif %}>الشخصية</a>
   </nav>
-  <form class="exit" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link">خروج</button></form>
+  <a class="account" href="{{ account_url }}">حسابي</a>
+  <form class="exit" method="post" action="{% url 'idenplane:logout' %}">{% csrf_token %}<button class="link">خروج</button></form>
   {% endif %}
 </div></header>
 <main class="wrap">

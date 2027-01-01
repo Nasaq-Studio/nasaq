@@ -1,4 +1,3 @@
-from time import time
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
@@ -7,10 +6,11 @@ from django.core.cache import cache
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from . import errors, portal, providers
+from . import auth, errors, providers
 from .adapters import ProviderError, Reply
 from .forms import UsdField, to_usd
 from .models import Event, ModelEntry, Provider, Runtime
+from .test_signin import LEEWAY, sign_in
 
 KEY = "sk-test-not-a-real-key-7Q2x"
 
@@ -34,18 +34,14 @@ class MoneyTests(SimpleTestCase):
 class PortalTests(TestCase):
     def setUp(self):
         cache.clear()
-        self.owner = get_user_model().objects.create_user(
-            "owner", password="right pass"
-        )
+        self.owner = get_user_model().objects.create_user("owner")
         Runtime.objects.create()
         self.client.force_login(self.owner)
         master = Fernet.generate_key().decode()
         self.enterContext(patch("desk.vault.secret", return_value=master))
 
     def confirm(self, age=0):
-        session = self.client.session
-        session["confirmed_at"] = time() - age
-        session.save()
+        sign_in(self.client, self.owner, age)
 
     def provider(self, **options):
         options = {"kind": "anthropic", "key": KEY} | options
@@ -54,7 +50,7 @@ class PortalTests(TestCase):
     def post(self, view, /, *args, **data):
         return self.client.post(reverse(view, args=args), data, follow=True)
 
-    def test_pages_need_login_and_a_recent_password(self):
+    def test_pages_need_login_and_a_recent_sign_in(self):
         row = self.provider()
         providers.set_enabled(row.pk, self.owner, True)
         entry = providers.save_model(row.pk, self.owner, "m1", enabled=True)
@@ -64,63 +60,33 @@ class PortalTests(TestCase):
             reverse("provider-model", args=[entry.pk]),
             reverse("routes"),
         ]
-        for url in [reverse("portal"), reverse("portal-confirm"), *urls]:
+        for url in [reverse("portal"), *urls]:
             self.assertIn("/login/", Client().get(url).headers["Location"])
         self.assertEqual(self.client.get(reverse("portal")).status_code, 200)
         for url in urls:
             with self.subTest(url):
-                self.assertIn("/admin/confirm/", self.client.get(url)["Location"])
-                self.assertIn("/admin/confirm/", self.client.post(url)["Location"])
+                self.assertIn("/auth/login/", self.client.get(url)["Location"])
+                self.assertIn("/auth/login/", self.client.post(url)["Location"])
         self.confirm()
         for url in urls:
             with self.subTest(url):
                 response = self.client.get(url)
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("no-store", response["Cache-Control"])
-        self.confirm(age=portal.OPEN_FOR + 5)
+        self.confirm(age=auth.OPEN_FOR + LEEWAY)
         self.assertEqual(self.client.get(urls[1]).status_code, 302)
         self.assertEqual(
             self.client.post(urls[1], {"action": "disable"})["Location"], urls[1]
         )
-        self.confirm(age=portal.SUBMIT_FOR + 5)
+        self.confirm(age=auth.SUBMIT_FOR + LEEWAY)
         self.client.post(urls[1], {"action": "remove-key"})
         row.refresh_from_db()
         self.assertTrue(row.sealed_key)
 
-    def test_confirmation_checks_the_password_and_limits_attempts(self):
-        target = reverse("provider-new")
-        url = reverse("portal-confirm") + f"?next={target}"
-        response = self.client.post(url, {"password": "right pass"})
-        self.assertRedirects(response, target)
-        self.client.session.flush()
-        self.client.force_login(self.owner)
-        for _ in range(portal.MAX_FAILURES):
-            response = self.client.post(url, {"password": "wrong"})
-            self.assertEqual(response.status_code, 200)
-            self.assertNotIn("confirmed_at", self.client.session)
-        response = self.client.post(url, {"password": "right pass"})
-        self.assertContains(response, "محاولات كثيرة")
-        self.assertNotIn("confirmed_at", self.client.session)
-
-    def test_confirmation_never_redirects_outside_the_portal(self):
-        for target in (
-            "https://evil.example.com",
-            "//evil.example.com",
-            "/admin/\\evil",
-            "/logout/",
-            "",
-        ):
-            with self.subTest(target):
-                response = self.client.post(
-                    reverse("portal-confirm") + f"?next={target}",
-                    {"password": "right pass"},
-                )
-                self.assertTrue(response["Location"].startswith("/admin/"))
-
     def test_posts_need_a_csrf_token(self):
         client = Client(enforce_csrf_checks=True)
         client.force_login(self.owner)
-        response = client.post(reverse("portal-confirm"), {"password": "right pass"})
+        response = client.post(reverse("provider-new"), {"name": "x"})
         self.assertEqual(response.status_code, 403)
 
     def test_add_provider_model_test_and_enable(self):

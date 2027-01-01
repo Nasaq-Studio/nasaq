@@ -2,20 +2,14 @@
 
 import re
 from datetime import timedelta
-from functools import wraps
-from time import time
-from urllib.parse import urlencode
 
 from django.contrib import messages
-from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
-from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods
 
 from . import (
@@ -29,10 +23,10 @@ from . import (
     usage,
 )
 from .adapters import ProviderError
+from .auth import confirmed
 from .errors import ERRORS, describe
 from .forms import (
     AgentForm,
-    ConfirmForm,
     KeyForm,
     ModelForm,
     NewModelForm,
@@ -50,58 +44,12 @@ from .models import Call, ModelEntry, Persona, Provider, Purpose
 from .vault import VaultError
 from .views import page
 
-OPEN_FOR = 600
-SUBMIT_FOR = 1200  # Time to finish a form that was opened in time.
-MAX_FAILURES = 5
-LOCKED_FOR = 300
 READY = (Provider.Kind.ANTHROPIC, Provider.Kind.OPENAI_COMPATIBLE)
 
 
 def kinds():
     """Kinds the owner can add here. Subscriptions exist only in development."""
     return READY if providers.in_production() else (*READY, *Provider.SUBSCRIPTIONS)
-
-
-def confirmed(view):
-    """Ask for the password again before opening or saving sensitive settings."""
-
-    @wraps(view)
-    def wrapper(request, *args, **kwargs):
-        age = time() - request.session.get("confirmed_at", 0)
-        if 0 <= age < (SUBMIT_FOR if request.method == "POST" else OPEN_FOR):
-            return view(request, *args, **kwargs)
-        if request.method == "POST":
-            messages.error(request, "انتهت مدة التأكيد ولم يُحفظ التغيير.")
-        query = urlencode({"next": request.get_full_path()})
-        return redirect(f"{reverse('portal-confirm')}?{query}")
-
-    return never_cache(sensitive_post_parameters()(wrapper))
-
-
-@never_cache
-@sensitive_post_parameters()
-@require_http_methods(["GET", "POST"])
-def confirm(request):
-    target = request.GET.get("next", "")
-    if not target.startswith(reverse("portal")) or not url_has_allowed_host_and_scheme(
-        target, allowed_hosts=None
-    ):
-        target = reverse("portal")
-    form = ConfirmForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        # One web process serves this deployment, so its memory cache is enough.
-        attempts = f"confirm:{request.user.pk}"
-        cache.add(attempts, 0, LOCKED_FOR)
-        if cache.get(attempts, 0) >= MAX_FAILURES:
-            form.add_error(None, "محاولات كثيرة. انتظر خمس دقائق ثم أعد المحاولة.")
-        elif request.user.check_password(form.cleaned_data["password"]):
-            cache.delete(attempts)
-            request.session["confirmed_at"] = time()
-            return redirect(target)
-        else:
-            cache.set(attempts, cache.get(attempts, 0) + 1, LOCKED_FOR)
-            form.add_error("password", "كلمة المرور غير صحيحة.")
-    return page(request, "confirm.html", form=form)
 
 
 def portal_page(request, template, **context):

@@ -68,17 +68,6 @@ class UsdField(forms.DecimalField):
         return None if value is None else int(value * MICRO)
 
 
-class ConfirmForm(forms.Form):
-    password = forms.CharField(
-        label="كلمة مرور المالك",
-        strip=False,
-        max_length=256,
-        widget=forms.PasswordInput(
-            attrs={"autocomplete": "current-password", "autofocus": True}
-        ),
-    )
-
-
 def key_field(**kwargs):
     # A password input never renders the submitted value back into the page.
     return forms.CharField(
