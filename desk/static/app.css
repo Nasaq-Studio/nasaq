@@ -173,8 +173,9 @@ body:not([data-state=idle]) #workPane{width:min(91.6%,1480px);margin:auto;displa
 .address i{width:9px;height:9px;border-radius:50%;background:#666561}
 .address span{margin:0 auto;background:#121211;width:78%;padding:5px 14px;border-radius:8px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
 .shot{flex:1;min-height:0;overflow:auto;background:#fafbf9;scrollbar-width:thin;color-scheme:light}
+.shot:not(:has(img)){overflow:hidden;background:#151513}
 .shot img{display:block;width:100%}
-.shot p{display:grid;place-items:center;height:100%;min-height:240px;color:#6c655a;background:#151513}
+.shot p{display:grid;place-items:center;height:100%;color:#8f8778}
 .bar{display:flex;justify-content:space-between;padding:10px 14px;border-top:1px solid var(--line);flex:none}
 .bar .outline{min-height:44px;border-radius:12px}
 .bar .quiet{margin-inline-start:auto}
@@ -378,7 +379,7 @@ dialog .row{display:flex;gap:10px}
   :is([data-state=active],[data-state=ask]) .lead .status{justify-content:start;margin:0 0 2px}
   .lead h1.goal,.lead h1.asked{font-size:16px}
   [data-state=ask] #head{display:contents}
-  [data-state=ask] .lead h1{grid-column:1/-1}
+  [data-state=ask] .lead :is(h1,.why){grid-column:1/-1}
   .asked{max-height:24svh}
   #log{margin-block:10px}
   .browser{border-radius:16px}
