@@ -2,8 +2,8 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from desk import providers
-from desk.models import Event, Provider, Site
+from desk import missions, providers
+from desk.models import Event, Mission, Provider, Routine, Site
 
 
 class Command(BaseCommand):
@@ -21,7 +21,14 @@ class Command(BaseCommand):
                 providers.set_enabled(provider.pk, owner, False)
                 self.stdout.write(f"Turned off the provider: {provider.name}")
         # Practice sites. Every other address is HTTPS.
-        for site in Site.objects.filter(enabled=True, address__startswith="http:"):
+        for site in Site.objects.filter(address__startswith="http:"):
+            # One that is open would keep every other mission waiting.
+            open_ones = (*Mission.OPEN, Mission.State.QUEUED)
+            for mission in site.missions.filter(state__in=open_ones):
+                missions.cancel(mission.pk)
+            Routine.objects.filter(site=site, active=True).update(active=False)
+            if not site.enabled:
+                continue
             site.enabled = False
             site.save(update_fields=["enabled"])
             Event.objects.create(kind=Event.Kind.SITE_CHANGED, actor=owner)

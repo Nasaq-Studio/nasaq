@@ -17,7 +17,7 @@
   const words = (element) => {
     const picture = element.querySelector("img[alt]:not([alt=''])")?.alt || element.querySelector("svg title")?.textContent;
     const where = element.href && element.getAttribute("href").split(/[?#]/)[0].split("/").filter(Boolean).pop();
-    const found = [element.innerText, element.value, element.getAttribute("aria-label"), element.title, picture, element.name, element.id, where];
+    const found = [element.innerText, element.tagName === "LI" ? "" : element.value, element.getAttribute("aria-label"), element.title, picture, element.name, element.id, where];
     return found.map((text) => clean(String(text ?? ""))).find(Boolean) || "";
   };
   // Scripts make buttons and fields of other elements too.
