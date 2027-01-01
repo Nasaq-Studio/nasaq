@@ -53,6 +53,10 @@ class MoveTests(MissionSetup, TestCase):
         real = sites.save(
             self.owner, login="/login", username="me", enabled=True, **OTHER
         )
+        for state in ("waiting", "queued"):
+            Mission.objects.create(
+                site=practice, goal=state, state=state, max_moves=9, max_cost=9
+            )
         with self.assertRaises(CommandError):
             call_command("moved")  # On the owner's own computer.
         plan.refresh_from_db()
@@ -72,6 +76,7 @@ class MoveTests(MissionSetup, TestCase):
         on = Provider.objects.filter(enabled=True).values_list("pk", flat=True)
         self.assertEqual(set(on), kept)
         self.assertEqual(list(sites.usable()), [real])
+        self.assertEqual(Mission.objects.get().state, "cancelled")
 
 
 class SiteTests(MissionSetup, TestCase):

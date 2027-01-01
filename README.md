@@ -140,7 +140,13 @@ Nasaq has its own browser and works on the websites that you add, each with an a
 
 The `backup` service saves both databases into `.local/backups` once a day, reads each file back to check it, and keeps the newest 14 of each. It starts with `start.ps1`. `docker compose logs backup` shows the last runs.
 
-A backup on the same disk does not survive the disk. Copy `.local/backups` somewhere else, and keep the keys `.local/provider_key`, `.local/auth_secret_key` and `.local/auth_salt` in a different place. Without them the saved passwords and API keys cannot be read.
+A backup on the same disk does not survive the disk. Save both now and copy them to another disk, and copy the four keys that open them to a different place:
+
+```powershell
+.\backup.ps1 -To E:\nasaq -Keys F:\nasaq-keys
+```
+
+The keys are `provider_key`, `auth_secret_key`, `auth_salt` and `auth_client`. Without them nobody can sign in, and the saved passwords and API keys cannot be read. They do not change, so copy them once.
 
 To restore, stop what writes to the databases, then load both files of the same day:
 
@@ -149,9 +155,12 @@ docker compose stop web worker auth
 docker compose exec backup sh -c 'PGPASSWORD=$(cat /run/secrets/db_root) pg_restore -h db -U postgres -d nasaq --clean --if-exists --exit-on-error /backups/auto-nasaq-YYYYMMDD.dump'
 docker compose exec backup sh -c 'PGPASSWORD=$(cat /run/secrets/auth_db) pg_restore -h auth-db -U idenplane -d idenplane --clean --if-exists --exit-on-error /backups/auto-auth-YYYYMMDD.dump'
 .\start.ps1
+docker compose exec backup sh /backup.sh now
 ```
 
-This replaces everything written since that backup.
+This replaces everything written since that backup. The last line saves the restored data in place of what was saved before it.
+
+On a new computer, put the four keys in `.local` and the two files in `.local/backups`, then run `.\start.ps1` before these steps. The owner's password is the one from the old computer.
 
 ## Running on a server
 
@@ -181,7 +190,7 @@ docker compose up -d --build --wait
 
 ### Moving from your computer to the server
 
-Make `.env` and run the two Python scripts as above, but do not start it yet. On your computer, pause him and wait for the next backup, or make one. Then copy two files to the server:
+Make `.env` and run the two Python scripts as above, but do not start it yet. On your computer, pause him and make a backup with `.\backup.ps1 -To <folder>`. Then copy two files to the server:
 
 - `.local/provider_key`, over the new one. It opens the saved passwords and API keys.
 - The newest `nasaq` file from `.local/backups`, as `.local/backups/move.dump`.
@@ -264,7 +273,7 @@ docker compose stop
 - سحب الدور لا ينهي جلسة مفتوحة. أنهِها من لوحة Idenplane أيضًا.
 - لا يوجد خادم بريد، فلا يظهر رابط «نسيت كلمة المرور». أعد تعيين كلمة المرور من لوحة الإدارة.
 - العنوان يعمل بـ HTTP لأنه مقيد بالجهاز. يرفض نَسَق هذا في الإنتاج.
-- استرجاع نسخة احتياطية يحتاج قاعدة `auth-db` مع الملفين `.local/auth_secret_key` و`.local/auth_salt`. دونهما لا تُقرأ الأسرار المخزنة فيها.
+- استرجاع نسخة احتياطية يحتاج قاعدة `auth-db` مع الملفات `.local/auth_secret_key` و`.local/auth_salt` و`.local/auth_client`. دون الأولين لا تُقرأ الأسرار المخزنة فيها، ودون الثالث لا يعمل الدخول.
 
 ### البروفايدرز والبيئة
 

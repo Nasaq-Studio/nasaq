@@ -20,9 +20,11 @@ import os
 import re
 import sys
 import time
+from email import message_from_bytes
+from html import unescape
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 from playwright.sync_api import Error, sync_playwright
 
@@ -45,8 +47,9 @@ FORM = """async (button) => {
   const method = button.getAttribute("formmethod") || form.getAttribute("method") || "get";
   if (method.toLowerCase() !== "post") return null;
   const clean = (text) => (text || "").replace(/\\s+/g, " ").trim();
-  const fields = [], files = [];
+  const fields = [], files = [], hidden = [];
   for (const e of form.elements) {
+    if (!/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.tagName)) continue;
     if (!e.name || e === button || ["hidden", "submit", "button"].includes(e.type)) continue;
     if (["checkbox", "radio"].includes(e.type) && !e.checked) continue;
     const label = clean(e.labels?.[0]?.innerText) || e.name;
@@ -59,10 +62,17 @@ FORM = """async (button) => {
     }
     fields.push([label, value]);
   }
-  // An editor that is not a field. A script copies its text into a hidden one.
-  for (const e of document.querySelectorAll("[contenteditable]")) {
+  // An editor that is not a field: a script copies its text into a hidden one.
+  const editors = [];
+  for (const e of form.querySelectorAll("[contenteditable]")) {
     const text = e.isContentEditable && e.checkVisibility() && e.innerText.trim();
-    if (text) fields.push([clean(e.ariaLabel || e.dataset.placeholder) || "text", text]);
+    if (!text) continue;
+    fields.push([clean(e.ariaLabel || e.dataset.placeholder) || "text", text]);
+    editors.push(text);
+  }
+  // Something written that the page does not show. A token has no spaces.
+  for (const e of form.elements) {
+    if (e.type === "hidden" && e.name && /\\S\\s+\\S/.test(e.value)) hidden.push([e.name, e.value]);
   }
   const read = (file) => new Promise((done, fail) => {
     const reader = new FileReader();
@@ -81,21 +91,33 @@ FORM = """async (button) => {
     ],
     valid: form.noValidate || form.checkValidity(),
     fields,
+    editors,
+    hidden,
+    values: [...form.elements].map((e) => String(e.value ?? "")),
+    charset: document.characterSet,
     files: await Promise.all(files.map(read)),
   };
 }"""
-# The button beside a field, for pages where Enter does nothing. Without a form only its
-# words tell which one it is, so "Forgot password?" and "Sign in with ..." do not count.
+# The button that sends a sign-in. It belongs to the form of the field, or to no form at all.
+# Its words tell which one it is, so "Forgot password?" and "Sign in with ..." do not count.
 BUTTON = """(field) => {
-  const shown = (e) => e.offsetParent && !e.disabled;
-  const words = (e) => (e.innerText || e.value || e.ariaLabel || "").replace(/\\s+/g, " ").trim();
+  const shown = (e) => e.checkVisibility({ visibilityProperty: true }) && !e.disabled;
+  const words = (e) => String(e.innerText || e.ariaLabel || e.value || "").replace(/\\s+/g, " ").trim();
+  const surely = /^(log ?-?in|log ?-?on|sign ?-?in|(تسجيل )?(ال)?دخول)$/i;
   const says = /^(log ?-?in|log ?-?on|sign ?-?in|submit|continue|next|enter|(تسجيل )?(ال)?دخول|متابعة|التالي|استمرار)$/i;
-  for (let box = field.form || field.parentElement; box; box = box.parentElement) {
-    const all = [...box.querySelectorAll("button, input[type=submit], input[type=button], [role=button]")].filter(
-      (e) => shown(e) && field.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const found = all.find((e) => says.test(words(e)))
-      || (field.form && all.find((e) => e.form === field.form && e.type === "submit" && e.hasAttribute("type")));
-    if (found) return found;
+  const all = (box) => [...box.querySelectorAll("button, input[type=submit], input[type=button], [role=button]")].filter(
+    (e) => shown(e) && field.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);
+  if (field.form) {
+    const own = all(field.form).filter((e) => !e.form || e.form === field.form);
+    return own.find((e) => says.test(words(e)))
+      || own.find((e) => e.type === "submit" && e.hasAttribute("type")) || null;
+  }
+  // Far from the field, a word such as "Continue" may belong to something else.
+  let far = 0;
+  for (let box = field.parentElement; box && box !== document.documentElement; box = box.parentElement) {
+    const word = ++far > 4 || box === document.body ? surely : says;
+    const found = all(box).filter((e) => !e.form && word.test(words(e)));
+    if (found.length) return found.length === 1 ? found[0] : null;
   }
   return null;
 }"""
@@ -113,6 +135,9 @@ CODE = (
 )
 CAPTCHA = "iframe[src*=captcha i], iframe[src*='challenges.cloudflare' i]"
 SIGN_IN = re.compile(r"log-?in|sign-?in|auth", re.I)  # In an address.
+SIGN_OUT = re.compile(r"^\s*(log ?-?out|sign ?-?out|(تسجيل )?(ال)?خروج)\s*$", re.I)
+REFUSED = re.compile(r"lock|error|denied|fail|suspend|blocked|verif|challenge", re.I)
+WAITS = re.compile(r"^\s*(loading|please wait|جار[يٍ]?\s|لحظة)", re.I)
 SECRET = re.compile(  # Names of values that are not for a model.
     r"csrf|xsrf|passw|secret|nonce|(^|[._])(access|auth|id|refresh)?_?token$", re.I
 )
@@ -168,6 +193,33 @@ def body_of(request):
     raise Failure("not_allowed")
 
 
+def squeeze(text):
+    """The words alone, because an editor sends them with tags."""
+    return re.sub(r"\s+", "", unescape(re.sub(r"<[^>]*>", "", text)))
+
+
+def carries(request, form):
+    """Whether a form sends the words that the owner saw: all of them, and no others."""
+    try:
+        raw, kind = request.post_data_buffer or b"", request.headers["content-type"]
+        if kind.startswith("multipart/"):
+            whole = message_from_bytes(f"Content-Type: {kind}\r\n\r\n".encode() + raw)
+            sent = [
+                part.get_payload(decode=True).decode(form["charset"])
+                for part in whole.get_payload()
+                if part.get_filename() is None
+            ]
+        else:
+            rows = parse_qsl(raw.decode(), True, encoding=form["charset"])
+            sent = [value for _, value in rows]
+    except (Error, KeyError, ValueError, LookupError, AttributeError):
+        return False
+    seen = {squeeze(text) for text in [*form["values"], *form["editors"]]}
+    return all(squeeze(text) in map(squeeze, sent) for text in form["editors"]) and all(
+        squeeze(text) in seen for text in sent if re.search(r"\S\s+\S", text)
+    )
+
+
 def only_reads(request):
     """A GraphQL query reads, although it is sent like something that writes."""
     try:
@@ -198,6 +250,8 @@ class Browser:
         self.blocked = self.outside = False
         self.replied = 0
         self.sent = False  # Something left while signing in.
+        self.password = ""  # Only while signing in.
+        self.shown = None  # What the approved form may carry.
         self.gone = None  # When the form of the sign-in disappeared.
         self.code = ""  # Never shown in a page afterwards.
         self.code_for = None  # The mission whose sign-in waits for a code, and its key.
@@ -205,6 +259,7 @@ class Browser:
         self.held = []  # What a script wants to send, until the owner decides.
         self.seal = ""
         self.ended = {}  # Requests that got an answer, or never will.
+        self.loading = set()  # Data that the page still waits for.
         self.downloads = []
 
     def _guard(self, route):
@@ -216,6 +271,8 @@ class Browser:
             return route.abort("aborted")  # The page stays as it is.
         if not known:
             return route.abort()
+        if self.password and self._tells(request.url):
+            return route.abort()  # An address is kept in histories and logs.
         if request.method not in ("GET", "HEAD") and not self.submitting:
             if own and request.method == "POST" and only_reads(request):
                 return route.continue_()
@@ -228,10 +285,21 @@ class Browser:
             if request.url != self.writing:
                 self.blocked = self.blocked or request.resource_type != "ping"
                 return route.abort()
+            if not carries(request, self.shown):
+                self.blocked = True
+                return route.abort("aborted")  # The page stays as it is.
             self.writing = None  # Once.
         if self.submitting and request.method == "POST":
             self.sent = True
         return route.continue_()
+
+    def _tells(self, url):
+        """Whether an address has the password in it."""
+        parts = urlsplit(url)
+        rest = f"{parts.query}&{parts.fragment}"
+        if len(self.password) > 5:
+            return self.password in unquote_plus(rest) or self.password in unquote(rest)
+        return any(value == self.password for _, value in parse_qsl(rest, True))
 
     def _leaves(self, request):
         """Whether the window itself would go to another site."""
@@ -275,6 +343,7 @@ class Browser:
         )
         self.page = context.new_page()
         self.page.on("download", self.downloads.append)
+        self.page.on("request", self._begin)
         self.page.on("response", self._reply)
         self.page.on("requestfinished", lambda request: self._end(request, True))
         self.page.on("requestfailed", lambda request: self._end(request, False))
@@ -292,6 +361,7 @@ class Browser:
             raise Failure("site_login") from None
         finally:
             self.signing = self.submitting = False
+            self.password = ""
         return self._signed(mission, key)
 
     def _signed(self, mission, key):
@@ -331,7 +401,12 @@ class Browser:
             return False if waited else None
         return True if self.replied else None
 
+    def _begin(self, request):
+        if request.resource_type in ("fetch", "xhr"):
+            self.loading.add(request)
+
     def _end(self, request, answered):
+        self.loading.discard(request)
         if any(request == route.request for route in self.held):
             self.ended[request] = answered
 
@@ -431,13 +506,14 @@ class Browser:
             raise Failure("site_login")
         if not asks:
             return  # The saved one still holds.
-        field = self.page.locator(PASSWORD).first
+        self.password = password
         if name := self._name():
             name.fill(username)
         self.submitting = True
-        if not field.count():  # Some sites ask for the name first.
+        if not self.page.locator(PASSWORD).count():  # Some ask for the name first.
             self._submit(name)
-            field.wait_for()
+            self.page.locator(PASSWORD).first.wait_for()
+        field = self._password()
         self.replied = 0
         field.fill(password)
         self._submit(field)
@@ -447,23 +523,35 @@ class Browser:
             robot = self.page.locator(CAPTCHA).count()
             raise Failure("site_captcha" if robot else "site_login")
 
+    def _password(self):
+        """The field of the sign-in, and not one of a registration beside it."""
+        every = self.page.locator(PASSWORD).all()
+        old = [
+            field
+            for field in every
+            if field.evaluate(
+                """(e) => e.autocomplete !== "new-password"
+                && (!e.form || e.form.querySelectorAll("input[type=password]").length === 1)"""
+            )
+        ]
+        return (old or every)[0]
+
     def _submit(self, field):
-        """Press Enter, and then the button if that did nothing."""
-        self.sent, self.gone = False, None
-        before = self.page.url
-        field.press("Enter")
-        for _ in range(8):
-            self.page.wait_for_timeout(200)
-            if self.sent or self.page.url != before or not field.is_visible():
-                return
+        """Once: with the button if it is clear which one, or else with Enter."""
+        self.sent, self.gone, self.before = False, None, self.page.url
+        self.page.wait_for_timeout(300)  # Some turn the button on after the writing.
+        button = field.evaluate_handle(BUTTON).as_element()
+        if not button:
+            return field.press("Enter")
         try:
-            if button := field.evaluate_handle(BUTTON, timeout=2000).as_element():
-                button.click()
+            button.click(trial=True, timeout=2000)
         except Error:
-            pass  # The page moved on by itself.
+            return field.press("Enter")  # Something covers it.
+        button.click()
 
     def _accepted(self):
         if self.page.locator(PASSWORD).count():
+            self.gone = None
             # Give a page that replaces itself a moment after the answer.
             waited = self.replied and time.monotonic() - self.replied > 2
             return False if waited else None
@@ -472,9 +560,19 @@ class Browser:
         # The form is gone before the answer comes on some sites.
         if self.replied:
             return True
-        # Others check the account inside the page and send nothing.
+        # Others check the account inside the page and send nothing. Then a form that is
+        # gone is not enough: it may have made room for an error.
         self.gone = self.gone or time.monotonic()
-        return True if not self.sent and time.monotonic() - self.gone > 3 else None
+        if self.sent or time.monotonic() - self.gone < 3:
+            return None
+        if self.page.locator(CAPTCHA).count():
+            return False
+        url = self.page.url
+        moved = url != self.before and not SIGN_IN.search(url.removeprefix(self.site))
+        if moved and not REFUSED.search(url):
+            return True
+        leave = self.page.get_by_text(SIGN_OUT).all()
+        return any(link.is_visible() for link in leave) or None
 
     def stop(self):
         chromium, self.chromium = self.chromium, None
@@ -486,6 +584,7 @@ class Browser:
         self.page = self.mission = self.key = self.account = self.code_for = None
         self.code = ""
         self.held, self.seal, self.ended = [], "", {}
+        self.loading = set()
         if chromium:
             chromium.close()
         return {}
@@ -503,13 +602,13 @@ class Browser:
     def _settle(self):
         """Wait while a script still draws the page, but not for one that never rests."""
         self.page.wait_for_load_state()
-        ends, before = time.monotonic() + WAIT / 2000, 0
-        while time.monotonic() < ends:
-            size = self.page.evaluate("document.body?.innerText.trim().length ?? 0")
-            if size and size == before:
-                return
-            before = size
-            self.page.wait_for_timeout(300)
+        ends, before, calm = time.monotonic() + WAIT / 2000, None, 0
+        while time.monotonic() < ends and calm < 4:
+            text = self.page.evaluate("document.body?.innerText.trim() ?? ''")
+            waits = not text or text != before or self.loading or WAITS.match(text)
+            calm = 0 if waits else calm + 1
+            before = text
+            self.page.wait_for_timeout(200)
 
     def look(self):
         self._drop()
@@ -552,6 +651,15 @@ class Browser:
             return {"text": self.page.evaluate(READ)[:MAX_TEXT]}
         except Error:
             raise Failure("site_down") from None
+
+    def _hide(self, asked):
+        """The sign-in code is never shown. What is sent stays as it was."""
+        if self.code:
+            form = asked["form"]
+            form["button"] = form["button"].replace(self.code, "(hidden)")
+            for row in form["fields"]:
+                row[:] = [text.replace(self.code, "(hidden)") for text in row]
+        return asked
 
     def _find(self, number):
         if type(number) is not int:
@@ -636,12 +744,19 @@ class Browser:
                 ]
                 body = json.dumps([self.page.url, form], ensure_ascii=False)
                 seal = hashlib.sha256(body.encode()).hexdigest()
+                self.shown = {
+                    name: form.pop(name) for name in ("editors", "values", "charset")
+                }
+                form["fields"] += [
+                    [name, "(hidden)" if SECRET.search(name) else value]
+                    for name, value in form.pop("hidden")
+                ]
                 if not form["valid"]:
                     raise Failure("form_incomplete")
                 if not form["sends"][0].startswith(self.site + "/"):
                     raise Failure("not_allowed")
                 if approved is None:
-                    return {"form": form, "seal": seal}
+                    return self._hide({"form": form, "seal": seal})
                 if not hmac.compare_digest(seal, str(approved)):
                     raise Failure("changed")
                 self.writing, sending = form["sends"][0].split("#")[0], True
@@ -651,7 +766,7 @@ class Browser:
             self.blocked = self.outside = False
             opens = not form and item.evaluate("e => e.tagName === 'A' && !!e.href")
             name = item.evaluate(
-                "e => e.innerText || e.value || e.ariaLabel || e.title || ''"
+                "e => String(e.innerText || (e.tagName === 'LI' ? '' : e.value) || e.ariaLabel || e.title || '')"
             )
             self.clicking = not form
             item.click()
@@ -661,7 +776,7 @@ class Browser:
             self.clicking = False
             if self.held:
                 if not opens or self.page.url == before:
-                    return self._describe(" ".join(name.split())[:200])
+                    return self._hide(self._describe(" ".join(name.split())[:200]))
                 self._drop()  # A link that opened its page. It only counts visits.
             sent = sending and self.writing is None
             if self.outside and not sent and self.page.url == before:
@@ -674,7 +789,7 @@ class Browser:
             # After an approved click the site may have received the form.
             raise Failure("unsure" if sending else "not_clicked") from None
         finally:
-            self.writing, self.clicking = None, False
+            self.writing, self.clicking, self.shown = None, False, None
         return {}
 
     def back(self):
