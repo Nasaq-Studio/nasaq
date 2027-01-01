@@ -2,27 +2,28 @@
 {% block title %}المتابعة{% endblock %}
 {% block content %}
 <h1>المتابعة</h1>
-<p>بيبص على الصفحات دي لوحده، ولما يظهر جديد بيفهمه: يا يتجاهله، يا يبلّغك، يا يبدأ فيه بنفس صلاحياته.</p>
+<p>بيبص على الصفحات دي{% if inbox.enabled %} وعلى إيميله{% endif %} لوحده، ولما يظهر جديد بيفهمه: يا يتجاهله، يا يبلّغك، يا يبدأ فيه بنفس صلاحياته.</p>
 {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
+{% for name, trouble in stuck %}<p role="alert">«{{ name }}»: {{ trouble }}</p>{% endfor %}{% if mail_problem and inbox.enabled %}<p role="alert">الإيميل: {{ mail_problem }}</p>{% endif %}
 {% if suggested %}<section class="panel"><h2>بيقترح يتابع · {{ suggested|length }}</h2>
   <form method="post">{% csrf_token %}
-    {% for item in suggested %}<div class="check"><input type="checkbox" name="page" value="{{ item.pk }}" id="p{{ item.pk }}" checked><label for="p{{ item.pk }}"><span dir="auto">{{ item.name }}</span> <bdi dir="ltr">{{ item.address }}</bdi></label></div>{% endfor %}
+    {% for item in suggested %}<div class="check"><input type="checkbox" name="page" value="{{ item.pk }}" id="p{{ item.pk }}" checked><label for="p{{ item.pk }}"><span dir="auto">{{ item.name }}</span>{% if several %} · {{ item.site.name }}{% endif %} <bdi dir="ltr">{{ item.address }}</bdi></label></div>{% endfor %}
     <button name="action" value="accept">تابع اللي معلّم عليه</button></form>
   {% for item in suggested %}<form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ item.pk }}"><button class="link danger" name="action" value="remove">شيل اقتراح «{{ item.name }}»</button></form>{% endfor %}
 </section>{% endif %}
 <section class="panel"><div class="line"><h2>الصفحات اللي بيتابعها · {{ active|length }}</h2>{% if row.enabled and active %}<form method="post">{% csrf_token %}<button class="secondary" name="action" value="check">بص دلوقتي</button></form>{% endif %}</div>
   {% if active and not row.enabled %}<p role="alert">المتابعة مقفولة. شغّلها من تحت.</p>{% endif %}
-  {% for item in active %}<div class="row line"><span><strong dir="auto">{{ item.name }}</strong><small><bdi dir="ltr">{{ item.address }}</bdi> · {% if item.checked_at %}آخر مرة بص <bdi>{{ item.checked_at|date:"m-d H:i" }}</bdi>{% if item.changed_at %} · آخر تغيير <bdi>{{ item.changed_at|date:"m-d H:i" }}</bdi>{% endif %}{% else %}لسه مابصّش{% endif %}{% if item.mission_id %} · اختارها بنفسه{% endif %}{% if item.until %} لحد: <span dir="auto">{{ item.until }}</span>{% endif %}</small>{% if item.problem %}<small class="bad">{{ item.problem }}</small>{% endif %}</span>
+  {% for item in active %}<div class="row line"><span><strong dir="auto">{{ item.name }}</strong><small>{% if several %}{{ item.site.name }} · {% endif %}<bdi dir="ltr">{{ item.address }}</bdi> · {% if item.checked_at %}آخر مرة بص <bdi>{{ item.checked_at|date:"m-d H:i" }}</bdi>{% if item.changed_at %} · آخر تغيير <bdi>{{ item.changed_at|date:"m-d H:i" }}</bdi>{% endif %}{% else %}لسه مابصّش{% endif %}{% if item.mission_id %} · اختارها بنفسه{% endif %}{% if item.until %} لحد: <span dir="auto">{{ item.until }}</span>{% endif %}</small>{% if item.problem %}<small class="bad">{{ item.problem }}</small>{% endif %}</span>
     <form method="post" class="actions">{% csrf_token %}<input type="hidden" name="pk" value="{{ item.pk }}">{% if item.noise %}<button class="link" name="action" value="calm" title="بيتجاهل {{ item.noise|length }} سطور بتتغيّر لوحدها">ماتتجاهلش حاجة</button>{% endif %}<button class="link danger" name="action" value="remove" aria-label="بطّل تتابع {{ item.name }}">بطّل تتابعها</button></form></div>
   {% empty %}<p>لسه مفيش. خليه يستكشف الموقع ويقترح، أو ضيف صفحة بنفسك.</p>{% endfor %}
-  <form method="post">{% csrf_token %}<button class="{% if active or suggested %}secondary{% endif %}" name="action" value="explore">خليه يستكشف الموقع ويقترح</button></form>
+  <form method="post">{% csrf_token %}{% include "fields.html" with form=where %}<button class="{% if active or suggested %}secondary{% endif %}" name="action" value="explore">خليه يستكشف الموقع ويقترح</button></form>
   <details{% if page_form.errors %} open{% endif %}><summary>ضيف صفحة بنفسك</summary>{% include "form.html" with form=page_form submit="ضيفها" action="add" %}</details>
 </section>
 <section class="panel"><h2>آخر اللي لاحظه</h2>
   {% for item in notices %}<div class="row"><div class="line"><strong dir="auto">{{ item.text }}</strong><span class="tag {% if item.kind == 'acted' %}accepted{% elif item.kind == 'problem' %}failed{% elif item.kind == 'told' %}review{% endif %}">{{ item.get_kind_display }}</span></div>
     <small><bdi>{{ item.created_at|date:"m-d H:i" }}</bdi>{% if item.pages %} · {{ item.pages }}{% endif %}{% if item.mission_id %} · <a href="{% url 'mission' item.mission_id %}">المهمة</a>{% endif %}</small>
     {% if item.kind != "problem" %}<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="pk" value="{{ item.pk }}">
-      {% if item.kind != "ignored" %}<button class="link" name="action" value="never">ماتهمنيش</button>{% endif %}{% if item.kind != "told" %}<button class="link" name="action" value="tell">بلّغني بيها بس</button>{% endif %}{% if item.kind != "acted" %}<button class="link" name="action" value="act">اتصرف فيها</button>{% endif %}</form>{% endif %}</div>
+      {% if item.kind != "ignored" %}<button class="link" name="action" value="never">ماتهمنيش</button>{% endif %}{% if item.kind != "told" %}<button class="link" name="action" value="tell">بلّغني بيها بس</button>{% endif %}{% if item.kind != "acted" %}{% if item.site_id or not several %}<button class="link" name="action" value="act">اتصرف فيها</button>{% endif %}{% endif %}</form>{% endif %}</div>
   {% empty %}<p>لسه مالاحظش حاجة.</p>{% endfor %}
 </section>
 <section class="panel"><h2>قواعدك للمتابعة · {{ rules|length }}</h2>

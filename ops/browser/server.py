@@ -1,11 +1,13 @@
-"""The digital human's own browser. It can open one site: the practice marketplace.
+"""The digital human's own browser. It opens the sites that the owner added, one at a time.
 
-Chromium resolves a single name, so no other address can be reached, by any port or
-redirect. A request that changes data is dropped unless the owner approved that exact
-form. Only the worker has the token, and the password is never given to a model.
+Each session names its site, and Chromium resolves that name and nothing else, so no
+other address can be reached, by any port or redirect. A request that changes data is
+dropped unless the owner approved that exact form. Only the worker has the token, and
+the password is never given to a model.
 
 A second session, number 0, only reads the pages that are watched. It is separate, so a
-form that waits for the owner stays as it is.
+form that waits for the owner stays as it is. Sign-ins are kept in memory and shared by
+the two, because a site may lock an account that signs in every few minutes.
 """
 
 import base64
@@ -15,15 +17,20 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, sync_playwright
 
-SITE = "http://simulator.test"
-TARGET = os.getenv("SIMULATOR", "host.docker.internal:8200")
+# Practice sites have a name that cannot exist on the internet, and run on this computer.
+PRACTICE = dict(
+    pair.split("=") for pair in os.getenv("PRACTICE", "").split(",") if "=" in pair
+)
+ORIGIN = re.compile(r"https://[a-z0-9.-]+(:\d+)?|http://[a-z0-9.-]+\.test")
 PORT = 8900
 MAX_REQUEST = 4_000_000  # Files to attach come this way.
 MAX_FILE = 2_000_000
@@ -72,6 +79,19 @@ FORM = """async (button) => {
     files: await Promise.all(files.map(read)),
   };
 }"""
+PASSWORD = "input[type=password]:visible"
+NAMES = (  # The surest first.
+    "input[autocomplete~=username]:visible",
+    "input[type=email]:visible",
+    "form[method=post i] input:is([type=text], :not([type])):visible",
+    "input:is([type=text], :not([type])):visible",
+)
+CODE = (
+    "input[autocomplete=one-time-code]:visible, input[name*=otp i]:visible, "
+    "input[name*=code i]:visible, input[name*=verif i]:visible"
+)
+CAPTCHA = "iframe[src*=captcha i], iframe[src*='challenges.cloudflare' i]"
+SIGN_IN = re.compile(r"log-?in|sign-?in|auth", re.I)  # In an address.
 log = logging.getLogger("browser")
 
 
@@ -80,69 +100,173 @@ class Failure(Exception):
 
 
 class Browser:
-    def __init__(self, playwright):
+    def __init__(self, playwright, saved):
         self.playwright = playwright
+        self.saved = saved  # Sign-ins, by site and account.
         self.chromium = self.page = None
-        self.mission = self.account = None
+        self.mission = self.account = self.key = None
+        self.site, self.hosts = "", ()
         self.view = 0
         self.writing = None  # The only address that may receive data now.
+        self.signing = False  # The window may visit the other addresses of the site.
+        self.submitting = False  # The name and the password are being sent.
+        self.blocked = self.outside = False
+        self.replied = 0
         self.downloads = []
 
     def _guard(self, route):
         request = route.request
-        if not request.url.startswith(SITE + "/"):
+        own = request.url.startswith(self.site + "/")
+        known = own or request.url.startswith(tuple(f"{host}/" for host in self.hosts))
+        if not own and not (known and self.signing) and self._leaves(request):
+            self.outside = True
+            return route.abort("aborted")  # The page stays as it is.
+        if not known:
             return route.abort()
-        if request.method not in ("GET", "HEAD"):
+        if request.method not in ("GET", "HEAD") and not self.submitting:
             if request.url != self.writing:
+                self.blocked = self.blocked or request.resource_type != "ping"
                 return route.abort()
             self.writing = None  # Once.
         return route.continue_()
 
-    def start(self, mission, username, password):
-        """Begin with a clean profile and sign in."""
+    def _leaves(self, request):
+        """Whether the window itself would go to another site."""
+        try:
+            return request.is_navigation_request() and not request.frame.parent_frame
+        except Error:
+            return True  # A navigation that has no frame yet.
+
+    def start(self, mission, username, password, site):
+        """Begin with an empty profile, and sign in unless the last one still holds."""
+        address, login = str(site["address"]), str(site["login"])
+        hosts = [str(host) for host in site["hosts"]]
+        if not all(map(ORIGIN.fullmatch, [address, *hosts])) or login[:1] != "/":
+            raise Failure("invalid_request")
         self.stop()
-        rules = f"MAP simulator.test {TARGET}, MAP * ~NOTFOUND"
+        names = {urlsplit(host).hostname for host in [address, *hosts]}
+        rules = [f"MAP {name} {PRACTICE[name]}" for name in names if name in PRACTICE]
+        rules += ["MAP * ~NOTFOUND"]
+        rules += [f"EXCLUDE {name}" for name in names if not name.endswith(".test")]
+        self.site, self.hosts, self.account = address, hosts, username
+        secret = hashlib.sha256(password.encode()).hexdigest()
+        key = (address, username, secret)
         self.chromium = self.playwright.chromium.launch(
-            args=[f"--host-resolver-rules={rules}", "--disable-dev-shm-usage"]
+            args=[
+                f"--host-resolver-rules={', '.join(rules)}",
+                "--disable-dev-shm-usage",
+            ]
         )
         context = self.chromium.new_context(
             viewport={"width": 1100, "height": 800},
             service_workers="block",
+            storage_state=self.saved.get(key),
         )
         context.set_default_timeout(WAIT)
         context.route("**/*", self._guard)
+        # Data sent this way could not be shown to the owner first.
+        context.route_web_socket("**/*", lambda socket: socket.close())
         # A page that opens another window would escape from view.
         context.on(
             "page", lambda page: page != self.page and self.page and page.close()
         )
         self.page = context.new_page()
         self.page.on("download", self.downloads.append)
-        self._open("/login/")
+        self.page.on("response", self._reply)
+        self._open(login)
+        self.signing = True
         try:
-            self.writing = self.page.url
-            self.page.fill("input[name=username]", username)
-            self.page.fill("input[name=password]", password)
-            self.page.click("main form button")
-            self.page.wait_for_load_state()
+            self._sign_in(login, username, password)
+        except Failure:
+            self.saved.pop(key, None)
+            raise
         except Error:
+            self.saved.pop(key, None)
             raise Failure("site_login") from None
         finally:
-            self.writing = None
-        if "/login/" in self.page.url:
+            self.signing = self.submitting = False
+        if not self.page.url.startswith(self.site + "/"):
             raise Failure("site_login")
-        self.mission, self.account = mission, username
+        self.mission, self.key = mission, key
+        self.saved[key] = context.storage_state()
         return {}
+
+    def _reply(self, response):
+        if response.request.method == "POST" and not self.replied:
+            self.replied = time.monotonic()
+
+    def _asks(self, login):
+        """Whether the page wants a sign-in. None while it is still being drawn."""
+        if self.page.locator(PASSWORD).count():
+            return True
+        path = urlsplit(self.page.url).path
+        if path != urlsplit(login).path and not SIGN_IN.search(path):
+            return False
+        return True if self._name() else None
+
+    def _until(self, ready):
+        ends = time.monotonic() + WAIT / 1000
+        while time.monotonic() < ends:
+            self.page.wait_for_load_state()
+            if (answer := ready()) is not None:
+                return answer
+            self.page.wait_for_timeout(200)
+        return None
+
+    def _name(self):
+        """The field for the account, and not a search box above the form."""
+        form = self.page.locator("form").filter(has=self.page.locator(PASSWORD))
+        for place in (form, self.page):
+            for name in NAMES:
+                if (found := place.locator(name)).count():
+                    return found.first
+        return None
+
+    def _sign_in(self, login, username, password):
+        asks = self._until(lambda: self._asks(login))
+        if asks is None:
+            raise Failure("site_login")
+        if not asks:
+            return  # The saved one still holds.
+        field = self.page.locator(PASSWORD).first
+        if name := self._name():
+            name.fill(username)
+        self.submitting = True
+        if not field.count():  # Some sites ask for the name first.
+            name.press("Enter")
+            field.wait_for()
+        self.replied = 0
+        field.fill(password)
+        field.press("Enter")
+        if not self._until(self._accepted):
+            code = self.page.locator(CODE).count() or self.page.locator(CAPTCHA).count()
+            raise Failure("site_code" if code else "site_login")
+
+    def _accepted(self):
+        if self.page.locator(PASSWORD).count():
+            # Give a page that replaces itself a moment after the answer.
+            waited = self.replied and time.monotonic() - self.replied > 2
+            return False if waited else None
+        if self.page.locator(CODE).count():
+            return False
+        # The form is gone before the answer comes on some sites.
+        return True if self.replied else None
 
     def stop(self):
         chromium, self.chromium = self.chromium, None
-        self.page = self.mission = None
+        if chromium and self.key:
+            try:
+                self.saved[self.key] = self.page.context.storage_state()
+            except Error:
+                pass  # The earlier copy may still hold.
+        self.page = self.mission = self.key = self.account = None
         if chromium:
             chromium.close()
         return {}
 
     def _open(self, path):
         try:
-            self.page.goto(SITE + path)
+            self.page.goto(self.site + path)
         except Error:
             raise Failure("site_down") from None
 
@@ -162,23 +286,23 @@ class Browser:
         return {
             "view": self.view,
             "title": title[:200],
-            "address": self.page.url.removeprefix(SITE)[:300],
+            "address": self.page.url.removeprefix(self.site)[:300],
             "text": text[:MAX_TEXT],
             "image": base64.b64encode(image).decode(),
         }
 
-    def read(self, path, account):
+    def read(self, path, account, address, login):
         """Open one page of the site and return its text. Used by the watching session."""
-        if account != self.account:
+        if (account, address) != (self.account, self.site):
             raise Failure("no_session")  # The owner changed it in the settings.
         if not path.startswith("/"):
             raise Failure("invalid_request")
         try:
-            response = self.page.goto(SITE + path)
-            if urlsplit(self.page.url).path == "/login/":
+            response = self.page.goto(self.site + path)
+            if urlsplit(self.page.url).path == urlsplit(login).path:
                 raise Failure("no_session")
             missing = response.status in (403, 404, 410)
-            if missing or self.page.url != SITE + path.split("#")[0]:
+            if missing or self.page.url != self.site + path.split("#")[0]:
                 raise Failure("gone")
             if response.status >= 400:
                 raise Failure("site_down")  # It may pass, such as too many visits.
@@ -268,6 +392,8 @@ class Browser:
                 seal = hashlib.sha256(body.encode()).hexdigest()
                 if not form["valid"]:
                     raise Failure("form_incomplete")
+                if not form["sends"][0].startswith(self.site + "/"):
+                    raise Failure("not_allowed")
                 if approved is None:
                     return {"form": form, "seal": seal}
                 if not hmac.compare_digest(seal, str(approved)):
@@ -276,9 +402,17 @@ class Browser:
             elif approved is not None:
                 raise Failure("changed")
             before, self.downloads[:] = self.page.url, []
+            self.blocked = self.outside = False
             opens = not form and item.evaluate("e => e.tagName === 'A'")
             item.click()
             self.page.wait_for_load_state()
+            if not opens:
+                self.page.wait_for_timeout(300)  # A script may send it a little later.
+            sent = sending and self.writing is None
+            if self.outside and not sent and self.page.url == before:
+                raise Failure("outside")
+            if self.blocked and not sent and self.page.url == before:
+                raise Failure("not_allowed")
             if opens:
                 return self._download(before)
         except Error:
@@ -299,14 +433,18 @@ class Browser:
 def perform(browser, path, data):
     mission = data.get("mission")
     if path == "/start":
-        return browser.start(mission, str(data["username"]), str(data["password"]))
+        return browser.start(
+            mission, str(data["username"]), str(data["password"]), data["site"]
+        )
     if path == "/stop":
         return browser.stop() if browser.mission in (mission, None) else {}
     browser.check(mission)
     if path == "/look":
         return browser.look()
     if path == "/read":
-        return browser.read(str(data["path"]), str(data["account"]))
+        return browser.read(
+            *(str(data[name]) for name in ("path", "account", "address", "login"))
+        )
     if path == "/fill":
         return browser.fill(data["view"], data["fields"])
     if path == "/attach":
@@ -366,12 +504,13 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     with sync_playwright() as playwright:
+        saved = {}
         # One request at a time, because there is one page.
         server = HTTPServer(("0.0.0.0", PORT), Handler)
         server.token = Path("/run/secrets/browser_token").read_text("ascii").strip()
         if len(server.token) < 20:
             raise SystemExit("Invalid browser token.")
-        server.browser, server.watcher = Browser(playwright), Browser(playwright)
+        server.browser, server.watcher = (Browser(playwright, saved) for _ in range(2))
         log.info("Ready")
         server.serve_forever()
 

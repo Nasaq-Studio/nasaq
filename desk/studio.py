@@ -17,6 +17,7 @@ from . import (
     voices,
     work,
 )
+from .forms import OnSiteForm
 from .models import Project, Purpose
 
 
@@ -79,6 +80,7 @@ def room(request):
             "owner": request.user.first_name,
             "project": project,
             "projects": projects,
+            "where": OnSiteForm(label_suffix="", auto_id="start-%s"),
             "history": history,
             "models": [model_option(entry) for entry in providers.usable_models()],
             "defaults": defaults(),

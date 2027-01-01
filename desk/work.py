@@ -32,16 +32,18 @@ from django.views.decorators.http import (
 from . import (
     files,
     identity,
+    inbox,
     looks,
     missions,
     permits,
     routines,
     services,
+    sites,
     usage,
     watching,
 )
 from .errors import describe
-from .forms import RoutineForm, WatcherForm, WatchForm
+from .forms import OnSiteForm, RoutineForm, WatcherForm, WatchForm
 from .models import (
     Brief,
     File,
@@ -190,6 +192,12 @@ def live(request):
     return JsonResponse(snapshot())
 
 
+def _site(request):
+    """The site that the owner chose, or none when the page did not ask."""
+    pk = _number(request.POST.get("site", ""))
+    return get_object_or_404(sites.listed(), pk=pk) if pk is not None else None
+
+
 def _number(value):
     return int(value) if value.isascii() and value.isdigit() else None
 
@@ -204,7 +212,7 @@ def act(request):
     move = _number(request.POST.get("move", ""))
     try:
         if action == "start":
-            missions.start(text, request.user)
+            missions.start(text, request.user, _site(request))
         elif action == "name":
             request.user.first_name = " ".join(text.split())[:30]
             request.user.save(update_fields=["first_name"])
@@ -241,6 +249,7 @@ def index(request):
     """Earlier missions, and what the owner taught."""
     rows = (
         Mission.objects.defer("image")
+        .select_related("site")
         .annotate(number=Count("moves"))
         .prefetch_related("notices")
         .order_by("-pk")
@@ -251,6 +260,7 @@ def index(request):
         rows=Paginator(rows, 10).get_page(request.GET.get("page")),
         lessons=Lesson.objects.filter(active=True, watching=False),
         sent=len(missions.lessons()),
+        where=OnSiteForm(label_suffix=""),
     )
 
 
@@ -258,7 +268,8 @@ def index(request):
 def queue(request):
     """Add a mission from the list. It starts when the work before it ends."""
     try:
-        row = missions.start(request.POST.get("goal", ""), request.user)
+        goal = request.POST.get("goal", "")
+        row = missions.start(goal, request.user, _site(request))
     except Conflict as exc:
         messages.error(request, str(exc))
     else:
@@ -299,6 +310,7 @@ def schedule(request):
                 messages.success(request, "اتحفظ الموعد.")
                 return redirect("routines")
     rows = Routine.objects.filter(active=True).annotate(runs=Count("missions"))
+    rows = rows.select_related("site")
     enabled = missions.settings().enabled
     return page(request, "routines.html", form=form, rows=rows, enabled=enabled)
 
@@ -307,7 +319,7 @@ def _watch_action(request, action, pk):
     """Do what one button says. Return the words that confirm it, or nothing."""
     actor = request.user
     if action == "explore":
-        watching.explore(actor)
+        watching.explore(actor, _site(request))
         return "هيستكشف الموقع ويقترح عليك هنا. تقدر تتابعه من المكتب."
     if action == "check":
         watching.check_now()
@@ -391,7 +403,7 @@ def watch(request):
     notices = list(notices[:30])
     if request.method == "GET":  # The owner is reading them here.
         watching.unread().filter(pk__in=[item.pk for item in notices]).update(read=True)
-    pages = list(watching.open_pages())
+    pages = list(watching.open_pages().select_related("site"))
     for item in pages:
         item.problem = describe(item.error, None)
     return page(
@@ -399,6 +411,14 @@ def watch(request):
         "watching.html",
         form=form,
         page_form=page_form,
+        where=OnSiteForm(label_suffix="", auto_id="explore-%s"),
+        several=sites.listed().count() > 1,
+        stuck=[
+            (item.name, describe(item.error, None))
+            for item in sites.listed().filter(enabled=True).exclude(error="")
+        ],
+        inbox=inbox.settings(),
+        mail_problem=describe(inbox.settings().error, None),
         row=row,
         problem=describe(row.error, None)
         or (watching.problem(row) if row.enabled else ""),
@@ -429,7 +449,13 @@ def allowed(request):
         return redirect("permits")
     sent = Move.objects.filter(permit__isnull=False).select_related("mission")
     sent = sent.defer("mission__image").order_by("-pk")[:20]
-    return page(request, "permits.html", rows=permits.listed(), sent=sent)
+    return page(
+        request,
+        "permits.html",
+        rows=permits.listed(),
+        sent=sent,
+        several=sites.listed().count() > 1,
+    )
 
 
 @never_cache

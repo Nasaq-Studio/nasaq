@@ -381,15 +381,13 @@ class Step(models.Model):
 
 
 class Operator(models.Model):
-    """The model that uses the browser, and the account that it signs in with."""
+    """The model that uses the browser, and what it knows about the owner."""
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1)
     primary = models.ForeignKey(
         ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
     )
     enabled = models.BooleanField(default=False)
-    username = models.CharField(max_length=150, blank=True)
-    sealed_password = models.TextField(blank=True, editable=False)
     about = models.TextField(max_length=3000, blank=True)
     max_moves = models.PositiveSmallIntegerField(default=60)  # For one mission.
     max_cost = models.PositiveBigIntegerField(default=1_000_000)
@@ -398,11 +396,63 @@ class Operator(models.Model):
         constraints = [
             models.CheckConstraint(condition=Q(id=1), name="single_operator"),
             models.CheckConstraint(
-                condition=Q(enabled=False)
-                | (Q(primary__isnull=False) & ~Q(username="") & ~Q(sealed_password="")),
+                condition=Q(enabled=False) | Q(primary__isnull=False),
                 name="enabled_operator_is_complete",
             ),
         ]
+
+
+class Source(models.Model):
+    """Something that he signs in to with an account of his own."""
+
+    username = models.CharField(max_length=150, blank=True)
+    sealed_password = models.TextField(blank=True, editable=False)
+    enabled = models.BooleanField(default=True)
+    # How watching it goes. One that fails waits, and does not hold up the others.
+    error = models.CharField(max_length=20, blank=True)
+    fails = models.PositiveSmallIntegerField(default=0)  # In a row.
+    retry_at = models.DateTimeField(null=True)
+
+    class Meta:
+        abstract = True
+
+
+class Site(Source):
+    """A website that the owner lets him work on."""
+
+    name = models.CharField(max_length=60)
+    address = models.CharField(max_length=200)  # Such as https://example.com
+    login = models.CharField(max_length=200, default="/login/")
+    hosts = models.JSONField(default=list)  # Others that its pages need.
+    about = models.CharField(max_length=500, blank=True)  # What he does there.
+    active = models.BooleanField(default=True)  # False after the owner removed it.
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["address"], condition=Q(active=True), name="one_active_site"
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Inbox(Source):
+    """His own mailbox. He only reads it, to notice what the sites tell him."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    host = models.CharField(max_length=200)
+    port = models.PositiveIntegerField(default=993)
+    # The last message that was read, in this numbering of the mailbox.
+    numbering = models.BigIntegerField(null=True)
+    last = models.BigIntegerField(default=0)
+    checked_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(id=1), name="single_inbox")]
 
 
 class Lesson(models.Model):
@@ -420,6 +470,7 @@ class Lesson(models.Model):
 class Permit(models.Model):
     """One kind of form that the owner lets him send without asking again."""
 
+    site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="permits")
     button = models.CharField(max_length=200)
     path = models.CharField(max_length=300)  # Where it is sent, with # for a number.
     per_day = models.PositiveSmallIntegerField(default=5)
@@ -430,7 +481,7 @@ class Permit(models.Model):
         ordering = ["-pk"]
         constraints = [
             models.UniqueConstraint(
-                fields=["button", "path"],
+                fields=["site", "button", "path"],
                 condition=Q(active=True),
                 name="one_active_permit",
             )
@@ -449,6 +500,7 @@ class Routine(models.Model):
         (168, "كل أسبوع"),
     ]
 
+    site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="routines")
     goal = models.TextField(max_length=1000)
     every = models.PositiveSmallIntegerField(choices=EVERY, default=24)
     next_at = models.DateTimeField()
@@ -477,6 +529,7 @@ class Mission(models.Model):
         EXPLORE = "explore", "استكشاف"
         WATCH = "watch", "من المتابعة"
 
+    site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="missions")
     goal = models.TextField(max_length=1000)
     origin = models.CharField(max_length=10, choices=Origin, default=Origin.OWNER)
     routine = models.ForeignKey(
@@ -575,6 +628,7 @@ class Watch(models.Model):
         ACTIVE = "active", "بيتابعها"
         ENDED = "ended", "انتهت"
 
+    site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="watches")
     name = models.CharField(max_length=100)
     address = models.CharField(max_length=300)  # Within the site.
     until = models.CharField(max_length=200, blank=True)  # When he may stop by himself.
@@ -594,7 +648,7 @@ class Watch(models.Model):
         ordering = ["pk"]
         constraints = [
             models.UniqueConstraint(
-                fields=["address"],
+                fields=["site", "address"],
                 condition=~Q(state="ended"),
                 name="one_watch_for_a_page",
             )
@@ -612,6 +666,9 @@ class Notice(models.Model):
 
     FOR_OWNER = (Kind.TOLD, Kind.PROBLEM)
 
+    site = models.ForeignKey(  # None for a message that belongs to no site.
+        Site, null=True, on_delete=models.PROTECT, related_name="+"
+    )
     kind = models.CharField(max_length=10, choices=Kind)
     text = models.CharField(max_length=300)
     pages = models.CharField(max_length=300, blank=True)
@@ -863,6 +920,8 @@ class Event(models.Model):
         ROUTINE_ADDED = "routine_added", "إضافة موعد"
         ROUTINE_REMOVED = "routine_removed", "إلغاء موعد"
         WATCH_CHANGED = "watch_changed", "تعديل المتابعة"
+        SITE_CHANGED = "site_changed", "تعديل موقع وحسابه"
+        INBOX_CHANGED = "inbox_changed", "تعديل الإيميل"
         LOOK_ASKED = "look_asked", "طلب شكل من صورة"
         LOOK_WORN = "look_worn", "تغيير الشكل"
         LOOK_REMOVED = "look_removed", "حذف شكل وصورته"

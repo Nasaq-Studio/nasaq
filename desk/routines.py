@@ -25,7 +25,7 @@ def after(moment, every, now):
 
 
 @transaction.atomic
-def add(goal, every, at, actor):
+def add(goal, every, at, actor, site=None):
     """`at` is the time of day of the first start, today or tomorrow."""
     Runtime.objects.select_for_update().get(pk=1)
     goal = goal.strip()
@@ -33,11 +33,12 @@ def add(goal, every, at, actor):
         raise Conflict("اكتب المطلوب، حتى 1000 حرف.")
     if Routine.objects.filter(active=True).count() >= MOST:
         raise Conflict(f"أقصى عدد للمواعيد {MOST}. الغي واحد الأول.")
+    site = missions.place(site)
     now = timezone.localtime()
     first = now.replace(hour=at.hour, minute=at.minute, second=0, microsecond=0)
     if first <= now:
         first = after(first, min(every, 24), now)
-    row = Routine.objects.create(goal=goal, every=every, next_at=first)
+    row = Routine.objects.create(site=site, goal=goal, every=every, next_at=first)
     Event.objects.create(kind=Event.Kind.ROUTINE_ADDED, actor=actor)
     return row
 
@@ -62,7 +63,7 @@ def advance():
     row.save(update_fields=["next_at"])
     if not row.missions.filter(state__in=[*Mission.OPEN, "queued"]).exists():
         try:
-            missions.start(row.goal, None, routine=row)
+            missions.start(row.goal, None, site=row.site, routine=row)
         except Conflict:
             pass  # The browser is off or the queue is full. It tries again next time.
     return True

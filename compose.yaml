@@ -197,14 +197,14 @@ services:
     # Drafts may use an outside provider, so the worker needs internet access.
     networks: [private, front, browsing]
     secrets: [app_password, django_key, provider_key, bridge_token, browser_token]
-  # The digital human's own browser. It opens the practice site on this computer and
+  # The digital human's own browser. It opens the sites that the owner added and
   # nothing else, and holds no data: its profile disappears after each mission.
   browser:
     image: nasaq-browser:local
     build: ./ops/browser
     restart: unless-stopped
     environment:
-      SIMULATOR: host.docker.internal:8200
+      PRACTICE: simulator.test=host.docker.internal:8200
       HOME: /tmp
     secrets: [browser_token]
     read_only: true

@@ -11,10 +11,10 @@
   <form method="post" action="{% url 'lessons' %}">{% csrf_token %}<label for="lesson">درس جديد</label><textarea id="lesson" name="body" rows="2" maxlength="500" required dir="auto" placeholder="مثال: ماتقدّمش على شغل أقل من 150 دولار"></textarea><button>علّمه</button></form>
 </section>
 <section class="panel"><h2>المهام</h2>
-  <form method="post" action="{% url 'queue' %}">{% csrf_token %}<label for="goal">مهمة جديدة</label><textarea id="goal" name="goal" rows="2" maxlength="1000" required dir="auto" placeholder="لو فيه مهمة شغالة، دي هتستنى دورها وتبدأ بعدها"></textarea><button>ضيفها</button></form>
+  <form method="post" action="{% url 'queue' %}">{% csrf_token %}{% include "fields.html" with form=where %}<label for="goal">مهمة جديدة</label><textarea id="goal" name="goal" rows="2" maxlength="1000" required dir="auto" placeholder="لو فيه مهمة شغالة، دي هتستنى دورها وتبدأ بعدها"></textarea><button>ضيفها</button></form>
   {% for row in rows %}
   <a class="row line" href="{% url 'mission' row.pk %}">
-    <span><strong dir="auto">{% firstof row.notices.all.0.text row.goal as title %}{{ title|truncatechars:110 }}</strong><small><bdi>{{ row.created_at|date:"Y-m-d H:i" }}</bdi> · الخطوات: {{ row.number }}{% if row.routine_id %} · من المواعيد{% elif row.origin != "owner" %} · {{ row.get_origin_display }}{% endif %}</small></span>
+    <span><strong dir="auto">{% firstof row.notices.all.0.text row.goal as title %}{{ title|truncatechars:110 }}</strong><small><bdi>{{ row.created_at|date:"Y-m-d H:i" }}</bdi> {% if where.several %} · {{ row.site.name }}{% endif %} · الخطوات: {{ row.number }}{% if row.routine_id %} · من المواعيد{% elif row.origin != "owner" %} · {{ row.get_origin_display }}{% endif %}</small></span>
     <span class="tag {% if row.state == 'done' %}accepted{% elif row.state == 'waiting' %}review{% elif row.state == 'failed' %}failed{% endif %}">{{ row.get_state_display }}</span>
   </a>
   {% empty %}<p>لا توجد مهام بعد.</p>{% endfor %}

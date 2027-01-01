@@ -83,6 +83,7 @@ kbd{font:500 12px/22px Alexandria,sans-serif;padding:0 6px;border:1px solid var(
 #stage.ready #person{opacity:0}
 
 /* ——— Writing */
+#where{margin-top:12px;text-align:center;color:#aaa69c;font-size:14px}
 .composer{display:flex;align-items:end;border:1px solid #45433c;background:#171715;border-radius:22px;padding:8px;gap:6px;transition:border-color .25s,box-shadow .25s}
 .composer:hover{border-color:#776951}
 .composer:focus-within{border-color:var(--gold);box-shadow:0 0 0 3px #e7bf7310}

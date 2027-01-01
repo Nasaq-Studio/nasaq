@@ -102,25 +102,32 @@ The upgrade adds the former Qwen and DeepSeek choices as disabled providers if y
 
 ## Work in a browser
 
-Nasaq has its own browser and can work in a practice freelance marketplace, signed in to its own account. It is for development only and opens no other site.
+Nasaq has its own browser and works on the websites that you add, each with an account of its own. Start with a practice marketplace.
 
 1. Start the simulator, a separate program that listens on `http://127.0.0.1:8200`.
-2. At `/admin/browser/`, choose a model, enter the simulator account, describe your skills, prices and time, and enable the browser.
+2. At `/admin/browser/`, add the site with the address `http://simulator.test`, the sign-in page `/login/` and his account there. Then choose a model, describe your skills, prices and time, and enable the browser.
 3. On the main page, write a goal and follow each step with a picture of the page.
 
 - It reads, follows links and types by itself. Any button that submits a form which changes data waits for you, unless you gave it [permission](#files-permissions-and-routines), and you see exactly what it sends. If the page changes before it is sent, nothing is sent and it asks again.
 - When you correct it or answer a question, tick **افتكرها للمرات الجاية** to keep a lesson, and word it as a general rule. Later missions receive your lessons, and you can remove them under **شغله**.
-- The browser is Chromium in the `browser` container, separate from your own browser, sign-ins and files. It resolves only the simulator's address and drops any data-changing request you did not approve. Its profile is emptied before each mission. A second profile, signed in to the same account, only reads the watched pages.
+- The browser is Chromium in the `browser` container, separate from your own browser, sign-ins and files. Each session resolves only the address of its site and drops any data-changing request you did not approve. A second session only reads the watched pages. Nothing is kept on disk. Sign-ins stay in the memory of the container, so that he does not sign in every few minutes.
 - The model receives the text of the pages, what you wrote about yourself, your lessons and the mission's steps. It does not receive the account password, which is encrypted in the database, or your project notes.
 - Each step is one model call. Each mission has a limit for steps and for cost. The cost limit cannot count models without a price, including subscriptions.
-- Before you point anything like this at a real marketplace, check its terms on automation and accounts.
+
+### Websites and his mailbox
+
+- **Websites.** `/admin/browser/` lists them. Permissions, routines and watched pages belong to one site, so a new site starts with none and everything he sends there waits for you. When there are several, each screen asks which one. Removing a site, or changing its account, ends what you allowed there.
+- **Addresses.** A site needs HTTPS and a public name. A name that ends in `.test` is a practice site on your computer, and `PRACTICE` in `compose.yaml` says where each one runs. If a site signs in at another address, add that too, and only if you trust it with the password.
+- **What does not work.** Sites that ask for a code or a captcha at sign-in, and sites that send data by script instead of a form. He cannot show you such data first, so the browser drops it and he tells you.
+- **His mailbox.** Give him an address of his own, not yours, and let the sites write there. He reads new mail over IMAP with TLS, and never marks, moves or sends anything. Links and likely codes are removed, then a model reads the sender, the subject and the start of the text. If something needs work, he opens the site itself to find it. The mailbox needs a password for IMAP, which some providers call an app password. Providers that only allow OAuth do not work.
+- Before you add a real site, check its terms on automation and accounts. Many forbid it and close the account.
 
 ### Files, permissions and routines
 
 - **Files.** He reads the text files that a client attaches, writes his own, such as a cleaned CSV or a report, and attaches them to the delivery. You read them on the approval screen before they go, and each mission keeps them under **شغله**. He writes text only. He cannot run code, or make images or Office files.
 - **Permissions.** On an approval, tick **متسألنيش تاني** to let him press that button on that kind of page by himself from now on, up to a daily limit. **الصلاحيات** lists each one with what it sent, and takes it back. Sending, accepting and delivering are separate permissions. Give them in the practice site freely, and think twice anywhere else, because you no longer read the text before it goes.
 - **Routines.** Under **المواعيد**, write a goal and how often to start it, for example checking messages every three hours. Each run is a normal mission with the same limits and permissions, and uses the model like one. A goal that you add while he works waits in line.
-- **Watching.** Under **المتابعة** he keeps an eye on pages of the site and notices what is new, whatever it is. Nothing in the code knows what a message or an offer looks like.
+- **Watching.** Under **المتابعة** he keeps an eye on pages of his sites, and on his mailbox, and notices what is new, whatever it is. Nothing in the code knows what a message or an offer looks like.
   - Press **خليه يستكشف الموقع ويقترح**. He looks around without sending anything and suggests pages, and you choose which to watch. You can also add one yourself. During his own work he can follow a page until an answer arrives, and stops by himself.
   - Every minute, or as often as you choose, plain code compares each page with the last time. Only a new line goes to a model, which ignores it, tells you, or starts a mission with the usual permissions. A small model is enough, and you can choose one just for this.
   - Correct a decision with one click, and it becomes a rule for the next time. Text on a page never counts as an instruction, and he starts at most 20 missions a day this way.
@@ -166,7 +173,7 @@ docker compose up -d --build --wait
 
 - Set the names before the first start. The sign-in service reads its file once, for an empty database.
 - Only API keys work here. Subscriptions are for development, and the app refuses to start with one enabled. Each model needs its prices.
-- The browser is not part of it, because it opens the practice site only. Chat, drafts, memory and the team work.
+- The browser works there too, without practice sites. It needs about 1 GB of memory. We have not tested it on a public server.
 - The Idenplane console is not public. Its API answers on the server itself at `127.0.0.1:18082`, which you can reach through an SSH tunnel.
 - This was tested on one computer with a local certificate, not yet on a public server.
 
@@ -266,22 +273,24 @@ docker compose stop
 
 ### الشغل في المتصفح
 
-لنَسَق متصفح خاص به يشتغل في موقع تدريب يشبه مواقع الفري لانس، بحساب خاص به. متاح في التطوير فقط ولا يفتح أي موقع آخر.
+لنَسَق متصفح خاص به يشتغل على المواقع التي تضيفها، وله حساب خاص على كل موقع. ابدأ بموقع التدريب.
 
 1. شغّل الـ simulator، وهو برنامج منفصل على `http://127.0.0.1:8200`.
-2. من `/admin/browser/` اختر الموديل، واكتب حساب الموقع ومهاراتك وأسعارك ووقتك، ثم فعّل المتصفح.
+2. من `/admin/browser/` أضف الموقع بعنوان `http://simulator.test` وصفحة الدخول `/login/` وحسابه عليه. ثم اختر الموديل، واكتب مهاراتك وأسعارك ووقتك، وفعّل المتصفح.
 3. من الصفحة الرئيسية اكتب الهدف وتابع كل خطوة مع صورة الصفحة.
 
 - يقرأ ويفتح الروابط ويكتب في الخانات وحده. أي زر يرسل نموذجًا يغيّر بيانات ينتظر موافقتك إلا ما سمحت به، وترى ما سيُرسل بالضبط. إذا تغيّرت الصفحة قبل الإرسال لا يُرسل شيء، ويطلب موافقتك من جديد.
 - عندما تصحح له أو تجيب عن سؤال، علّم على «افتكرها للمرات الجاية» لتحفظ درسًا، واكتبه كقاعدة عامة. يصل إلى المهام التالية، وتشيله من «شغله».
-- المتصفح هو Chromium في حاوية `browser` منفصلة عن متصفحك وحساباتك وملفاتك. لا يعرف إلا عنوان الـ simulator، ويُسقط أي طلب يغيّر بيانات لم توافق عليه. يبدأ كل مهمة بملف تصفح فارغ.
+- المتصفح هو Chromium في حاوية `browser` منفصلة عن متصفحك وحساباتك وملفاتك. كل جلسة لا تعرف إلا عنوان موقعها، وتُسقط أي طلب يغيّر بيانات لم توافق عليه. لا يُحفظ شيء على القرص.
 - يصل إلى الموديل نص الصفحات وما كتبته عن نفسك والدروس وخطوات المهمة. لا تصل إليه كلمة مرور الموقع، وهي مشفّرة في القاعدة، ولا ملاحظات المشاريع.
 - كل خطوة نداء واحد للموديل. لكل مهمة حد للخطوات وللتكلفة، ولا يحسب حد التكلفة الموديلات التي ليس لها سعر، ومنها الاشتراكات.
 - **الملفات:** يقرأ ملفات العميل النصية، ويكتب ملفات التسليم ويرفقها. تراها قبل الإرسال، وتبقى في صفحة المهمة. لا يشغّل كودًا ولا يعمل صورًا أو ملفات Office.
 - **الصلاحيات:** علّم على «متسألنيش تاني» وقت الموافقة ليضغط هذا الزر وحده بعد ذلك، بحد يومي. تراجعها وتسحبها من «الصلاحيات». لا ترى النص قبل إرساله بعدها، فلا تعطها إلا لما تثق فيه.
 - **المواعيد:** هدف يبدأه وحده كل مدة تختارها، بنفس حدود أي مهمة. وما تضيفه أثناء شغله ينتظر دوره.
 - **التنبيهات:** «نبّهني لما يحتاجني» تحت اسمك ينبهك عندما يحتاجك أو يخلص، ما دامت الصفحة مفتوحة.
-- قبل استخدام شيء كهذا في موقع حقيقي راجع شروطه بشأن الأتمتة والحسابات.
+- **المواقع:** الصلاحيات والمواعيد والمتابعة تخص موقعًا واحدًا، فالموقع الجديد يبدأ دون أي صلاحية. لا يعمل مع المواقع التي تطلب كودًا عند الدخول، أو ترسل البيانات بسكريبت دون نموذج.
+- **الإيميل:** أعطه إيميلًا خاصًا به لتصله إشعارات المواقع. يقرأ الجديد فقط، وتُحذف اللينكات والأكواد المحتملة قبل أن يراه الموديل، ثم يفتح الموقع نفسه ليتصرف.
+- قبل إضافة موقع حقيقي راجع شروطه بشأن الأتمتة. مواقع كثيرة تمنعها وتغلق الحساب.
 
 ### الشخصية
 
@@ -325,6 +334,7 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 | `desk/files.py` | ملفات المهمة: المسموح منها، وما كتبه وما جاءه وما سُلّم |
 | `desk/permits.py` و`desk/routines.py` | الأزرار المسموح له بها وحدّها اليومي، والمهام التي تبدأ في موعدها |
 | `desk/watching.py` | متابعة الصفحات: المقارنة دون موديل، وفهم الجديد، والتبليغ أو بدء مهمة |
+| `desk/sites.py` و`desk/inbox.py` | المواقع وحساباته عليها، وقراءة الإيميل الخاص به |
 | `desk/browser.py` و`ops/browser/` | الاتصال بالمتصفح، وحاويته المعزولة وقواعد منع الإرسال |
 | `desk/team.py` | الـ Agents وإعدادات الـ Orchestrator وقاعدة الخصوصية بينهم |
 | `desk/usage.py` | حجز التكلفة وحد الصرف الشهري وملخص الاستهلاك |

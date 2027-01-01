@@ -5,7 +5,7 @@
 <p>شغل بيبدأه لوحده في وقته. لو فيه مهمة شغالة بيستنى دوره، ولو محتاج موافقتك بيقف ويستناك.</p>
 {% if rows and not enabled %}<p role="alert">المتصفح مقفول من الإعدادات، فالمواعيد مش هتبدأ.</p>{% endif %}
 <section class="panel"><h2>المواعيد الشغالة · {{ rows|length }}</h2>
-  {% for row in rows %}<div class="row line"><span><strong dir="auto">{{ row.goal|truncatechars:160 }}</strong><small>{{ row.get_every_display }} · الجاي <bdi>{{ row.next_at|date:"Y-m-d H:i" }}</bdi> · اشتغل {{ row.runs }} مرة</small></span>
+  {% for row in rows %}<div class="row line"><span><strong dir="auto">{{ row.goal|truncatechars:160 }}</strong><small>{% if form.several %}{{ row.site.name }} · {% endif %}{{ row.get_every_display }} · الجاي <bdi>{{ row.next_at|date:"Y-m-d H:i" }}</bdi> · اشتغل {{ row.runs }} مرة</small></span>
     <form method="post">{% csrf_token %}<button class="link danger" name="remove" value="{{ row.pk }}" aria-label="الغي الموعد: {{ row.goal|truncatechars:60 }}">إلغاء</button></form></div>
   {% empty %}<p>لسه مفيش مواعيد.</p>{% endfor %}
 </section>

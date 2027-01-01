@@ -154,9 +154,9 @@ class PermitTests(FormSite, TestCase):
         _, mission, _ = self.step(says("click", n=3))
         self.assertEqual(mission.state, "waiting")
         Move.objects.update(created_at=timezone.now() - timedelta(days=1))
-        self.assertEqual(permits.match(self.form), permit)
+        self.assertEqual(permits.match(self.form, self.place), permit)
         self.client.post(url, {"permit": permit.pk, "remove": "1"})
-        self.assertIsNone(permits.match(self.form))
+        self.assertIsNone(permits.match(self.form, self.place))
         for data in ({"permit": "x"}, {}):
             self.assertEqual(self.client.post(url, data).status_code, 400)
 
@@ -179,7 +179,7 @@ class PermitTests(FormSite, TestCase):
         Move.objects.update(created_at=timezone.now() - timedelta(days=1))
         missions.advance()
         self.assertEqual(permits.used(permit), 1)
-        self.assertIsNone(permits.match(self.form))
+        self.assertIsNone(permits.match(self.form, self.place))
 
     def test_the_button_value_and_the_query_are_part_of_it(self):
         self.allow()
@@ -189,9 +189,11 @@ class PermitTests(FormSite, TestCase):
             [address + "?urgent=yes", "", ""],
             [address + "x" * 400, "", ""],
         ):
-            self.assertIsNone(permits.match(self.form | {"sends": sends}))
+            self.assertIsNone(permits.match(self.form | {"sends": sends}, self.place))
         with self.assertRaises(Conflict):
-            permits.give(self.form | {"sends": [address + "x" * 400]}, self.owner)
+            permits.give(
+                self.form | {"sends": [address + "x" * 400]}, self.place, self.owner
+            )
 
     def test_cancelling_stops_what_was_allowed(self):
         self.allow()

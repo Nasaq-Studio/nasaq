@@ -20,9 +20,9 @@ from . import (
     gateway,
     permits,
     providers,
+    sites,
     team,
     usage,
-    vault,
     watching,
 )
 from .adapters import ProviderError
@@ -42,7 +42,6 @@ from .vault import VaultError
 
 log = logging.getLogger(__name__)
 
-SITE = "http://simulator.test"  # The only one the browser can open.
 CONFUSED = 3  # Replies in a row that make no sense.
 PAGE_BYTES = 40_000
 LESSON_BYTES = 12_000
@@ -50,8 +49,8 @@ HISTORY = 40
 QUEUE = 10
 
 SYSTEM = (
-    "You work as the owner's digital copy in a freelance marketplace, signed in to the "
-    "freelancer account. You cannot run anything. Your whole reply is plain text: one "
+    "You work as the owner's digital copy on the website that is named below, signed in "
+    "to your own account there. You cannot run anything. Your whole reply is plain text: one "
     "JSON object, without a code fence, that says what to do next. The owner's program "
     "does it and sends you the new page.\n"
     'Every reply has "why": one or two short sentences in Egyptian Arabic for the '
@@ -77,6 +76,12 @@ SYSTEM = (
     '{"why": "...", "do": "finish", "summary": "..."} when the goal is reached or '
     "cannot be reached, with what you did and decided, in Egyptian Arabic\n\n"
     "How to work:\n"
+    "- If the site is new to you, learn from its own pages how it works before you act. "
+    "Leave the settings of the account, its payment details and its security alone "
+    "unless the goal is about them.\n"
+    "- If the site asks for a code or for proof that you are a person, finish and say "
+    "so. Never try to get past it, and never ask the owner for a code or a password, "
+    "because you must not see one.\n"
     "- Open and read a whole job before judging it. Compare the work with the budget, "
     "the time and the client's history. Refusing a bad job is good work.\n"
     "- Write to clients in the language of the job, specific to what it asks, without "
@@ -113,30 +118,34 @@ def models():
 
 
 def problem(row):
-    if providers.in_production():
-        return "المتصفح متاح في التطوير فقط."
     if reason := team.model_problem(row.primary):
         return reason
     if providers.on_device(row.primary.provider):
         return "الصفحات أكبر من مساحة الموديل المحلي. اختر موديلًا خارجيًا."
-    if not row.username or not row.sealed_password:
-        return "أضف اسم حساب الموقع وكلمة مروره."
+    if not sites.usable().exists():
+        return "ضيف موقع وحسابه عليه الأول."
     return ""
 
 
+def place(site=None):
+    """The site to work on. Without a choice there must be only one."""
+    rows = sites.usable()
+    if not site and len(rows) > 1:
+        raise Conflict("على أنهي موقع؟ اختاره الأول.")
+    if not (found := rows.filter(pk=site.pk).first() if site else rows.first()):
+        raise Conflict("الموقع ده مقفول أو ناقصه حساب. راجعه من إعدادات المتصفح.")
+    return found
+
+
 @transaction.atomic
-def save_settings(actor, *, primary, password="", enabled=False, **values):
+def save_settings(actor, *, primary, enabled=False, **values):
     Runtime.objects.select_for_update().get(pk=1)
     row = settings()
     if primary:  # The caller's copy may be stale.
         primary = ModelEntry.objects.select_related("provider").get(pk=primary.pk)
-    if values["username"] != row.username and not password:
-        row.sealed_password = ""  # It belongs to the earlier account.
     row.primary = primary
     for field, value in values.items():
         setattr(row, field, value)
-    if password:
-        row.sealed_password = vault.seal(password, "browser", SITE)
     if enabled and (reason := problem(row)):
         raise Conflict(reason)
     row.enabled = enabled
@@ -150,7 +159,7 @@ def save_settings(actor, *, primary, password="", enabled=False, **values):
 
 
 @transaction.atomic
-def start(goal, actor, routine=None, origin=Mission.Origin.OWNER):
+def start(goal, actor, site=None, routine=None, origin=Mission.Origin.OWNER):
     """Start now, or wait in line behind the work that is open."""
     goal, row = goal.strip(), settings()
     if not 1 <= len(goal) <= 1000:
@@ -159,12 +168,14 @@ def start(goal, actor, routine=None, origin=Mission.Origin.OWNER):
         raise Conflict("فعّل المتصفح من الإعدادات أولًا.")
     if reason := problem(row):
         raise Conflict(reason)
+    site = place(site)
     Runtime.objects.select_for_update().get(pk=1)  # One decision at a time.
     waiting = Mission.objects.filter(state=Mission.State.QUEUED).count()
     if waiting >= QUEUE:
         raise Conflict("الدور مليان. استنى لما يخلّص اللي قدامه.")
     line = waiting or Mission.objects.filter(state__in=Mission.OPEN).exists()
     mission = Mission.objects.create(
+        site=site,
         goal=goal,
         routine=routine,
         origin=origin,
@@ -211,7 +222,7 @@ def approve(pk, move_id, actor, always=False):
     if move.kind != Move.Kind.CLICK:
         raise Conflict("هذه الخطوة تحتاج إجابة.")
     if always:
-        permits.give(move.detail["form"], actor)
+        permits.give(move.detail["form"], mission.site, actor)
     move.state = Move.State.APPROVED
     move.save(update_fields=["state"])
     _continue(mission)
@@ -278,6 +289,7 @@ def resume(pk):
         raise Conflict("لا يمكن استكمال هذه المهمة.")
     if not row.enabled or problem(row):
         raise Conflict(problem(row) or "فعّل المتصفح من الإعدادات أولًا.")
+    place(mission.site)
     mission.state, mission.error = Mission.State.ACTIVE, ""
     mission.max_moves = mission.moves.count() + row.max_moves
     mission.max_cost = usage.mission_cost(mission) + row.max_cost
@@ -345,6 +357,9 @@ REASONS = {
     "not_clicked": "the site did not respond to it",
     "bad_file": "the file is too large, too many, or its name or type is not allowed",
     "no_file": "you have no file of that name",
+    "not_allowed": "the site tried to send data in a way that the owner could not see "
+    "first, so nothing was sent",
+    "outside": "it leads to another website, which you cannot open",
     "watched": "this page is already watched",
     "watch_full": "no more pages can be watched",
     "not_watched": "this page cannot be watched",
@@ -398,7 +413,12 @@ def lessons():
 
 
 def request(mission, row, view):
-    system = SYSTEM + "\nThe owner says about the work and the prices: "
+    site = mission.site
+    known = json.dumps([site.name, site.address, site.about], ensure_ascii=False)
+    system = (
+        f"{SYSTEM}\nThe website, its address and what the owner does there: {known}"
+    )
+    system += "\nThe owner says about the work and the prices: "
     system += json.dumps(row.about or "Nothing yet.", ensure_ascii=False)
     if known := lessons():
         system += (
@@ -407,7 +427,7 @@ def request(mission, row, view):
         )
         system += "\n".join(f"- {body}" for body in known)
     text = view["text"].encode()[:PAGE_BYTES].decode(errors="ignore")
-    watched = watching.open_pages()
+    watched = watching.open_pages().filter(site=site)
     if mission.origin != Mission.Origin.EXPLORE:  # A suggestion is not watched yet.
         watched = watched.filter(state=Watch.State.ACTIVE)
     watched = [f"{row.name} ({row.address})" for row in watched]
@@ -448,28 +468,32 @@ def _claim():
         row = settings()
         # Locked, because the owner may be removing it from the line.
         line = Mission.objects.select_for_update().order_by("pk")
-        line = line.filter(state=Mission.State.QUEUED)
+        line = line.filter(state=Mission.State.QUEUED, site__in=sites.usable())
         if row.enabled and not problem(row) and (following := line.first()):
             following.state = Mission.State.ACTIVE
             following.save(update_fields=["state"])
     mission = (
-        Mission.objects.select_for_update().filter(state=Mission.State.ACTIVE).first()
+        Mission.objects.select_for_update(of=["self"])
+        .select_related("site")
+        .filter(state=Mission.State.ACTIVE)
+        .first()
     )
     if not mission:
         return None, None
     # The worker stopped while it was sending this. Never send it again by itself.
     mission.moves.filter(state=Move.State.RUNNING).update(state=Move.State.LOST)
     move = mission.moves.filter(state=Move.State.APPROVED).first()
-    if move and move.permit_id:
-        if not (settings().enabled and permits.holds(move)):
+    if move:
+        allowed = settings().enabled and mission.site.enabled
+        if not allowed or move.permit_id and not permits.holds(move):
             # The owner took the permission back before it was sent, so ask.
             move.state, move.permit = Move.State.WAITING, None
             move.save(update_fields=["state", "permit"])
             mission.state = Mission.State.WAITING
             mission.save(update_fields=["state"])
             return None, None
-        move.created_at = timezone.now()  # Counts on the day it is sent.
-    if move:
+        if move.permit_id:
+            move.created_at = timezone.now()  # Counts on the day it is sent.
         move.state = Move.State.RUNNING
         move.save(update_fields=["state", "created_at"])
     return mission, move
@@ -537,14 +561,13 @@ def _send(mission, move):
     Move.objects.filter(pk=move.pk).update(state=state, error=error)
 
 
-def _look(mission, row):
+def _look(mission):
     try:
         view = browser.look(mission.pk)
     except BrowserError as exc:
         if exc.code != "no_session":
             raise
-        password = vault.unseal(row.sealed_password, "browser", SITE)
-        browser.call("start", mission.pk, username=row.username, password=password)
+        browser.call("start", mission.pk, **sites.session(mission.site))
         view = browser.look(mission.pk)
     mission.title, mission.image = view["title"], view["image"]
     mission.image_number += 1
@@ -553,7 +576,7 @@ def _look(mission, row):
 
 
 def _think(mission, row):
-    view = _look(mission, row)
+    view = _look(mission)
     budget = mission.max_cost - usage.mission_cost(mission)
     system, turns = request(mission, row, view)
     reply = gateway.generate(
@@ -596,7 +619,9 @@ def _think(mission, row):
                     raise BrowserError("changed")
                 detail["files"] = attached
                 explores = mission.origin == Mission.Origin.EXPLORE
-                permit = None if explores else permits.match(asked["form"])
+                permit = (
+                    None if explores else permits.match(asked["form"], mission.site)
+                )
                 if permit:
                     state = Move.State.APPROVED  # Sent in the next step, as shown.
                 else:
@@ -632,7 +657,7 @@ def _think(mission, row):
         else:
             browser.call("back", mission.pk)
     except BrowserError as exc:
-        if exc.code in ("no_browser", "site_down", "site_login"):
+        if exc.code in ("no_browser", "site_down", "site_login", "site_code"):
             raise
         state, error = Move.State.FAILED, exc.code
     _record(mission, kind, why, detail, state, error, then, permit)
@@ -648,7 +673,7 @@ def advance():
         if move:
             _send(mission, move)
             return True
-        if not row.enabled or problem(row):
+        if not row.enabled or problem(row) or not mission.site.enabled:
             raise ProviderError("blocked")
         if mission.moves.count() >= mission.max_moves:
             raise ProviderError("moves_cap")
@@ -677,6 +702,8 @@ PROBLEMS = {  # Of one move, for the owner.
     "not_clicked": "لم يستجب الموقع للضغطة.",
     "bad_file": "الملف أكبر من المسموح، أو اسمه أو نوعه غير مسموح.",
     "no_file": "حاول يرفق ملفًا لم يجهزه بعد.",
+    "not_allowed": "الموقع حاول يبعت بيانات بطريقة مانقدرش نعرضها عليك الأول، فمابعتناش حاجة.",
+    "outside": "اللينك بيودّي لموقع تاني مش مسموح يفتحه.",
     "watched": "الصفحة دي بيتابعها بالفعل.",
     "watch_full": "وصل لأقصى عدد من الصفحات اللي يتابعها.",
     "not_watched": "الصفحة دي ماينفعش تتابَع.",

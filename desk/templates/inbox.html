@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}الإيميل بتاعه{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a href="{% url 'operator' %}">→ المواقع والمتصفح</a>
+  <h1>الإيميل بتاعه</h1>
+  <section class="panel">
+    <p>إيميل خاص بيه هو، المواقع بتبعتله عليه الإشعارات. ماتحطش إيميلك الشخصي، لأن بداية كل رسالة جديدة بتوصل للموديل.</p>
+    {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
+    {% include "form.html" with submit="جرّبه واحفظه" %}
+    {% if row.sealed_password %}<small>كلمة المرور محفوظة.{% if row.checked_at %} آخر مرة بص <bdi>{{ row.checked_at|date:"m-d H:i" }}</bdi>.{% endif %}</small>{% endif %}
+  </section>
+  <section class="panel"><h2>بيعمل بيه إيه</h2>
+    <ul>
+      <li>بيقرا الجديد بس، ومابيعلّمش عليه ولا بيمسح ولا بيرد.</li>
+      <li>بيشيل اللينكات وأكواد التحقق قبل ما الموديل يشوف الرسالة.</li>
+      <li>لو فيه حاجة محتاجة تصرف، بيدخل الموقع نفسه ويشوفها هناك، بنفس صلاحياته.</li>
+      <li>بيبص عليه مع <a href="{% url 'watching' %}">المتابعة</a>، فلازم تكون شغالة.</li>
+    </ul></section>
+</div>
+{% endblock %}

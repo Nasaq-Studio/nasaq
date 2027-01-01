@@ -7,11 +7,11 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from . import missions, services, vault
+from . import missions, services, sites
 from .adapters import ProviderError, Reply
 from .browser import BrowserError
 from .errors import Conflict
-from .models import Call, Event, Lesson, Mission, Move, Operator
+from .models import Call, Event, Lesson, Mission, Move
 from .test_signin import sign_in
 from .test_team import TeamSetup
 
@@ -62,13 +62,25 @@ class MissionSetup(TeamSetup):
         self.site = Site()
         self.enterContext(patch("desk.browser.call", self.site))
         self.model = self.entry("Outside")
+        self.place = self.account()
         self.save()
+
+    def account(self, **values):
+        """A website with an account on it."""
+        values = {
+            "name": "Practice",
+            "address": "http://simulator.test",
+            "login": "/login/",
+            "username": "freelancer",
+            "password": "site-pass-1",
+            "about": "A market of small jobs.",
+            "enabled": True,
+        } | values
+        return sites.save(self.owner, **values)
 
     def save(self, **values):
         values = {
             "primary": self.model,
-            "username": "freelancer",
-            "password": "site-pass-1",
             "about": "I build pages.",
             "max_moves": 20,
             "max_cost": 1_000_000,
@@ -97,7 +109,17 @@ class WorkingTests(MissionSetup, TestCase):
         _, mission, move = self.step(says("click", n=1))
         self.assertEqual(
             self.site.did("start"),
-            [{"username": "freelancer", "password": "site-pass-1"}],
+            [
+                {
+                    "username": "freelancer",
+                    "password": "site-pass-1",
+                    "site": {
+                        "address": "http://simulator.test",
+                        "login": "/login/",
+                        "hosts": [],
+                    },
+                }
+            ],
         )
         self.assertEqual((mission.state, move.state), ("active", "done"))
         self.assertEqual(move.detail["name"], "Small page")
@@ -267,18 +289,11 @@ class LimitTests(MissionSetup, TestCase):
         self.assertEqual(self.content()[1].count("</page>"), 1)
 
     def test_settings_rules(self):
-        row = Operator.objects.get()
-        self.assertNotIn("site-pass-1", row.sealed_password)
-        self.assertEqual(
-            vault.unseal(row.sealed_password, "browser", missions.SITE), "site-pass-1"
-        )
-        self.save(password="")  # Keeps the saved one.
-        with self.assertRaises(Conflict):
-            self.save(username="other", password="")
         with self.assertRaises(Conflict):
             self.save(primary=self.entry("Home", local=True))
-        with override_settings(ENVIRONMENT="production"), self.assertRaises(Conflict):
-            self.start()
+        sites.remove(self.place.pk, self.owner)
+        with self.assertRaises(Conflict):
+            self.save()  # There is nowhere to work.
 
 
 class PageTests(MissionSetup, TestCase):
@@ -373,11 +388,8 @@ class PageTests(MissionSetup, TestCase):
         self.assertEqual(panel.status_code, 401)
         self.assertIn("next=%2Fadmin%2Fbrowser%2F", panel.json()["sign_in"])
         sign_in(self.client, self.owner)
-        self.assertNotContains(self.client.get(url), "site-pass-1")
         data = {
             "primary": self.model.pk,
-            "username": "freelancer",
-            "password": "",
             "about": "New",
             "max_moves": 30,
             "max_cost": "0.5",

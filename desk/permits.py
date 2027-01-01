@@ -1,6 +1,6 @@
 """What he may send without asking again.
 
-The owner gives this for one button of one kind of page, with a daily limit. The code
+The owner gives this for one button of one kind of page on one site, with a daily limit. The code
 compares them, so neither a page nor a model can widen it.
 """
 
@@ -36,12 +36,12 @@ def used(permit, besides=None):
     return sent.exclude(pk=besides).count()
 
 
-def match(form):
+def match(form, site):
     """The permit that covers this form and still has room today."""
     if not form.get("sends") or not place(form):
         return None
     permit = Permit.objects.filter(
-        button=form["button"], path=place(form), active=True
+        site=site, button=form["button"], path=place(form), active=True
     ).first()
     return permit if permit and used(permit) < permit.per_day else None
 
@@ -49,14 +49,19 @@ def match(form):
 def holds(move):
     """Whether the permit of a move still stands at the moment of sending it."""
     permit = Permit.objects.select_for_update().get(pk=move.permit_id)
-    return permit.active and used(permit, besides=move.pk) < permit.per_day
+    return (
+        permit.active
+        and permit.site.enabled
+        and used(permit, besides=move.pk) < permit.per_day
+    )
 
 
 @transaction.atomic
-def give(form, actor):
+def give(form, site, actor):
     if not form.get("sends") or not form["button"] or not place(form):
         raise Conflict("الزر ده مش واضح، فلازم أسألك كل مرة.")
     permit, created = Permit.objects.get_or_create(
+        site=site,
         button=form["button"][:200],
         path=place(form),
         active=True,
@@ -78,7 +83,7 @@ def remove(pk, actor):
 
 
 def listed():
-    rows = list(Permit.objects.filter(active=True))
+    rows = list(Permit.objects.filter(active=True).select_related("site"))
     for row in rows:
         row.today = used(row)
     return rows
