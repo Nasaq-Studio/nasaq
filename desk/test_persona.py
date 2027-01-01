@@ -1,13 +1,13 @@
 """Who the digital human is: publishing, trying, and the rules that stay."""
 
 from django.test import SimpleTestCase, TestCase
-from django.urls import reverse
 
 from . import commands, identity, inference, providers, services, team
 from .adapters import ProviderError
 from .errors import Conflict
 from .models import Brief, Call, Event, Persona, Project
 from .test_delegation import RunSetup, plan
+from .test_signin import sign_in
 
 SARA = {
     "name_ar": "سارة",
@@ -130,21 +130,18 @@ class PersonaPageTests(RunSetup, TestCase):
 
     def setUp(self):
         super().setUp()
-        self.owner.set_password("owner-pass")
-        self.owner.save()
         self.client.force_login(self.owner)
 
     def confirm(self):
-        url = reverse("portal-confirm") + "?next=" + self.url
-        self.client.post(url, {"password": "owner-pass"})
+        sign_in(self.client, self.owner)
 
     def post(self, action, **changes):
         data = SARA | {"based_on": identity.current().pk, "action": action} | changes
         return self.client.post(self.url, data)
 
-    def test_needs_login_and_a_recent_password(self):
-        self.assertIn("/admin/confirm/", self.client.get(self.url).url)
-        self.assertIn("/admin/confirm/", self.post("publish").url)
+    def test_needs_login_and_a_recent_sign_in(self):
+        self.assertIn("/auth/login/", self.client.get(self.url).url)
+        self.assertIn("/auth/login/", self.post("publish").url)
         self.client.logout()
         self.assertIn("/login/", self.client.get(self.url).url)
         self.assertEqual(Persona.objects.count(), 1)

@@ -20,9 +20,9 @@ a:hover,summary:hover,.link:hover { color:#38288f }
 .logo { font-weight:700; font-size:30px; gap:10px; color:var(--ink) }
 .logo svg { color:var(--purple) }
 nav { gap:24px }
-nav a,.exit .link { color:var(--muted) }
+nav a,.account,.exit .link { color:var(--muted) }
 nav a[aria-current] { color:var(--purple); font-weight:600 }
-.exit { margin-inline-start:auto }
+.account { margin-inline-start:auto }
 main { padding-block:36px; min-height:calc(100vh - 170px); overflow-wrap:anywhere }
 footer { padding:16px 0; font-size:14px; color:var(--muted); border-top:1px solid var(--edge) }
 .line { justify-content:space-between }

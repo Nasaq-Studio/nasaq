@@ -34,7 +34,7 @@ try {
             docker compose --profile test stop test-db
         }
     } else {
-        $services = @("web", "worker") + @(if ($LocalModel) { "brain" })
+        $services = @("auth", "web", "worker") + @(if ($LocalModel) { "brain" })
         docker compose up -d --no-build --wait @services
         if ($LASTEXITCODE -ne 0) { throw "Startup failed. Inspect docker compose logs." }
         if ($Subscriptions) {
@@ -42,7 +42,8 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "The subscription service did not start." }
         }
         Write-Host "Nasaq: http://127.0.0.1:18080/"
-        Write-Host "Owner password file: .local/owner_password"
+        Write-Host "Sign in as: owner (first password in .local/owner_password)"
+        Write-Host "Idenplane console: http://auth.localhost:18082/console/ (admin, .local/auth_admin_password)"
     }
 } finally {
     Pop-Location

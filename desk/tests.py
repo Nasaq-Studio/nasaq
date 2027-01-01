@@ -37,23 +37,6 @@ class Workspace:
 
 
 class WorkflowTests(Workspace, TestCase):
-    def test_login_only_allows_owner(self):
-        self.client.logout()
-        get_user_model().objects.create_user("another", password="another-user")
-        self.assertFalse(self.client.login(username="another", password="another-user"))
-
-    def test_bootstrap_is_repeatable_and_preserves_password(self):
-        self.owner.delete()
-        with patch(
-            "desk.management.commands.bootstrap.secret", return_value="local-test"
-        ):
-            call_command("bootstrap")
-        with patch("desk.management.commands.bootstrap.secret") as read_secret:
-            call_command("bootstrap")
-            read_secret.assert_not_called()
-        self.assertTrue(self.client.login(username="owner", password="local-test"))
-        self.assertEqual(Runtime.objects.count(), 1)
-
     def test_full_owner_workflow(self):
         self.client.post("/projects/", {"name": "اختبارات المكتبة"})
         project = Project.objects.get(name="اختبارات المكتبة")

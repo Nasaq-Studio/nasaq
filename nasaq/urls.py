@@ -1,12 +1,11 @@
-from django.contrib.auth.views import LoginView, LogoutView
-from django.urls import path
+from django.urls import include, path
 
-from desk import portal, studio, views
+from desk import auth, portal, studio, views
 
 urlpatterns = [
     path("health/", views.health, name="health"),
-    path("login/", LoginView.as_view(template_name="login.html"), name="login"),
-    path("logout/", LogoutView.as_view(), name="logout"),
+    path("login/", auth.welcome, name="login"),
+    path("auth/", include((auth.urlpatterns, "idenplane"))),
     path("", studio.room, name="room"),
     path("studio/<int:pk>/status/", studio.status, name="studio-status"),
     path("studio/<int:pk>/reply/", studio.send, name="studio-reply"),
@@ -26,7 +25,6 @@ urlpatterns = [
     path("runtime/", views.control, name="control"),
     path("events/", views.events, name="events"),
     path("admin/", portal.index, name="portal"),
-    path("admin/confirm/", portal.confirm, name="portal-confirm"),
     path("admin/usage/", portal.usage_page, name="usage"),
     path("admin/persona/", portal.persona_page, name="persona"),
     path("admin/suggestions/", portal.suggester_page, name="suggester"),

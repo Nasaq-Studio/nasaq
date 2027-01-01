@@ -10,17 +10,12 @@
 <body class="entry">
   <main class="signin">
     <div class="portrait" aria-hidden="true"></div>
-    <form method="post">
-      {% csrf_token %}
-      <input hidden type="text" name="username" value="owner" autocomplete="username">
+    <div class="door">
       <span class="sub">Nasaq · Private AI Studio</span>
       <h1>Talk to Nasaq</h1>
       <p>Meet your AI, talk through ideas and review his work.</p>
-      <label for="id_password">Owner password</label>
-      <input id="id_password" type="password" name="password" autofocus required autocomplete="current-password">
-      {% if form.errors %}<p role="alert">Check your password and try again.</p>{% endif %}
-      <button>Open studio →</button>
-    </form>
+      <a class="enter" href="{% url 'idenplane:login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}" autofocus>Sign in with Idenplane →</a>
+    </div>
   </main>
 </body>
 </html>
