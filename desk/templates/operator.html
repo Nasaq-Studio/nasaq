@@ -1,22 +1,29 @@
 {% extends "base.html" %}
-{% block title %}إعدادات المتصفح{% endblock %}
+{% block title %}المواقع والمتصفح{% endblock %}
 {% block content %}
 <div class="narrow">
   
-  <h1>إعدادات المتصفح</h1>
-  <section class="panel">
-    <p>متصفح Chromium في حاوية معزولة على جهازك. يفتح موقع التدريب فقط، ولا يرى متصفحك أو ملفاتك.</p>
+  <h1>المواقع والمتصفح</h1>
+  <section class="panel"><div class="line"><h2>المواقع اللي بيشتغل عليها · {{ sites|length }}</h2><a class="button secondary" href="{% url 'site-new' %}">ضيف موقع</a></div>
+    {% for site, trouble in sites %}<a class="row line" href="{% url 'site' site.pk %}"><span><strong dir="auto">{{ site.name }}</strong><small><bdi dir="ltr">{{ site.address }}</bdi> · <bdi dir="ltr">{{ site.username }}</bdi></small>{% if trouble %}<small class="bad">{{ trouble }}</small>{% endif %}</span><span class="tag {% if site.enabled %}accepted{% endif %}">{% if site.enabled %}مسموح{% else %}مقفول{% endif %}</span></a>
+    {% empty %}<p>لسه مفيش. ضيف موقع وحساب خاص بيه عليه.</p>{% endfor %}
+  </section>
+  <section class="panel"><div class="line"><h2>الإيميل بتاعه</h2><a class="button secondary" href="{% url 'inbox' %}">{% if inbox.host %}عدّله{% else %}ضيف إيميل{% endif %}</a></div>
+    {% if inbox.host %}<p><bdi dir="ltr">{{ inbox.username }}</bdi> · {% if inbox.enabled %}بيقراه مع المتابعة{% else %}مقفول{% endif %}</p>{% if mail_problem %}<p role="alert">{{ mail_problem }}</p>{% endif %}
+    {% else %}<p>لو المواقع بتبعتله إشعارات على إيميل خاص بيه، هيعرف منها الجديد. بيقرا بس، ومابيبعتش.</p>{% endif %}
+  </section>
+  <section class="panel"><h2>إزاي يشتغل</h2>
+    <p>متصفح Chromium في حاوية معزولة. بيفتح المواقع اللي فوق بس، ومابيشوفش متصفحك أو ملفاتك.</p>
     {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
     {% include "form.html" with submit="حفظ الإعدادات" %}
-    {% if row.sealed_password %}<small>كلمة مرور الموقع محفوظة.</small>{% endif %}
   </section>
   <section class="panel">
     <h2>ما يفعله وحده وما ينتظرك</h2>
     <ul>
       <li>وحده: القراءة، وفتح الروابط، والكتابة في الخانات قبل إرسالها.</li>
       <li>وحده أيضًا: قراءة ملفات العميل، وكتابة ملفات التسليم وإرفاقها قبل إرسالها.</li>
-      <li>بموافقتك: أي زر يرسل أو يغيّر شيئًا، مثل التقديم والرسائل وقبول العروض. ترى النص والملفات كاملة أولًا، إلا ما سمحت به من <a href="{% url 'permits' %}">الصلاحيات</a>.</li>
-      <li>لا يستطيع: تشغيل كود، أو عمل صور وملفات غير نصية.</li>
+      <li>بموافقتك: أي زر يرسل أو يغيّر شيئًا، مثل التقديم والرسائل وقبول العروض. ترى النص والملفات كاملة أولًا، إلا ما سمحت به لنفس الموقع من <a href="{% url 'permits' %}">الصلاحيات</a>.</li>
+      <li>لا يستطيع: تشغيل كود، أو عمل صور وملفات غير نصية، أو الإرسال من مواقع تبعت بسكريبت من غير نموذج نقدر نعرضه عليك، أو تخطي كود التحقق.</li>
     </ul>
     <h2>ما يصل إلى الموديل</h2>
     <p>نص الصفحات والملفات التي يفتحها، وما كتبه، و«ما يعرفه عنك»، والدروس، وردودك في المهمة. لا تصل إليه كلمة المرور أو ملاحظات المشاريع.</p>

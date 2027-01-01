@@ -53,7 +53,7 @@ class ServerTests(SimpleTestCase):
         self.assertEqual(said["plain"], [200, False, ""])
         self.assertEqual(said["other"], 400)
         self.assertTrue(said["secure"])
-        self.assertEqual(said["bridge"], "")
+        self.assertEqual(said["bridge"], "http://browser")
 
     def test_development_ignores_the_public_name(self):
         said = self.ask(NASAQ_ENV="development", NASAQ_HOST="nasaq.example")

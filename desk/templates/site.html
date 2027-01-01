@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{% if row %}{{ row.name }}{% else %}موقع جديد{% endif %}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a href="{% url 'operator' %}">→ المواقع والمتصفح</a>
+  <h1>{% if row %}<bdi>{{ row.name }}</bdi>{% else %}موقع جديد{% endif %}</h1>
+  <section class="panel">
+    {% if not row %}<p>هيدخل بالحساب ده ويقرا لوحده. أي حاجة تتبعت أو تتغيّر هناك هتستنى موافقتك، لأن صلاحيات المواقع التانية مابتنطبقش عليه.</p>
+    <p>راجع شروط الموقع الأول: مواقع كتير بتمنع التشغيل الآلي وممكن تقفل الحساب.</p>{% endif %}
+    {% include "form.html" with submit="احفظ الموقع" %}
+    {% if row.sealed_password %}<small>كلمة المرور محفوظة.</small>{% endif %}
+  </section>
+  {% if row %}<section class="panel"><h2>شيل الموقع</h2>
+    <p>هيتمسح حسابه عليه، وتقف صلاحياته ومواعيده ومتابعته هناك. المهام القديمة بتفضل في السجل.</p>
+    <form method="post">{% csrf_token %}<button class="link danger" name="remove" value="1">شيل «{{ row.name }}»</button></form></section>{% endif %}
+</div>
+{% endblock %}

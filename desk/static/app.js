@@ -34,6 +34,7 @@ function showBox() {
   $('saySend').toggleAttribute('aria-busy', sending);
   $('saySend').disabled = sending || !fits || !words.value.trim();
   $('teach').hidden = use.mode === 'start';
+  if ($('where')) $('where').hidden = use.mode !== 'start';
   $('lesson').hidden = !$('remember').checked;
 }
 words.oninput = () => {
@@ -63,6 +64,7 @@ $('say').onsubmit = async (event) => {
   editing = false;
   const lesson = now.mode !== 'start' && $('remember').checked ? $('lesson').value : '';
   const data = { text: words.value, lesson };
+  if ($('start-site')) data.site = $('start-site').value;
   if (await act(written.mode, data, written)) {
     words.value = $('lesson').value = '';
     $('remember').checked = false;

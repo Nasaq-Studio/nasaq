@@ -1,4 +1,4 @@
-"""Talk to the browser service. It opens the practice site only. See ops/browser."""
+"""Talk to the browser service. It opens the sites that the owner added."""
 
 import base64
 
@@ -8,7 +8,7 @@ from django.conf import settings
 from nasaq.secrets import secret
 
 CODES = frozenset(
-    "no_session site_down site_login changed no_element not_filled not_clicked "
+    "no_session site_down site_login site_code not_allowed outside changed no_element not_filled not_clicked "
     "form_incomplete unsure invalid_request bad_file gone".split()
 )
 

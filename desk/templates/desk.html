@@ -39,6 +39,7 @@
         <div class="composer"><textarea id="words" rows="1" maxlength="1000" dir="auto"></textarea>
           {% if project %}<button type="button" class="tool" id="talkInstead" aria-label="اتكلم مع {{ persona.name_ar }}" title="اتكلم مع {{ persona.name_ar }}"><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg></button>{% endif %}
           <button class="send" id="saySend"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg></button></div>
+        {% if where.several %}<p id="where">{{ where.site.label_tag }} {{ where.site }}</p>{% else %}{{ where.site }}{% endif %}
         <div id="teach" hidden><label class="tick"><input type="checkbox" id="remember"> افتكرها للمرات الجاية</label>
           <input id="lesson" maxlength="500" dir="auto" hidden aria-label="الدرس بشكل عام" placeholder="اكتبها كقاعدة عامة، زي: خلّي العرض 4 جمل"></div>
         <p id="problem" role="alert"></p>

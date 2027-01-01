@@ -15,10 +15,12 @@ from django.views.decorators.http import require_GET, require_http_methods
 from . import (
     gateway,
     identity,
+    inbox,
     inference,
     missions,
     providers,
     services,
+    sites,
     speech,
     suggestions,
     team,
@@ -30,6 +32,7 @@ from .auth import confirmed
 from .errors import ERRORS, describe
 from .forms import (
     AgentForm,
+    InboxForm,
     KeyForm,
     ModelForm,
     NewModelForm,
@@ -40,6 +43,7 @@ from .forms import (
     PersonaTrialForm,
     ProviderForm,
     RouteForm,
+    SiteForm,
     SuggesterForm,
     TaskForm,
     VoiceForm,
@@ -411,7 +415,7 @@ def suggester_page(request):
 @confirmed
 @require_http_methods(["GET", "POST"])
 def operator_page(request):
-    """The browser: which model uses it, with which account."""
+    """The browser: which model uses it, and where."""
     row = missions.settings()
     form = OperatorForm(
         request.POST or None,
@@ -419,7 +423,6 @@ def operator_page(request):
         current=row.primary,
         initial={
             "primary": row.primary_id,
-            "username": row.username,
             "about": row.about,
             "max_moves": row.max_moves,
             "max_cost": to_usd(row.max_cost),
@@ -438,8 +441,75 @@ def operator_page(request):
         request,
         "operator.html",
         form=form,
-        row=row,
+        sites=[(item, describe(item.error, None)) for item in sites.listed()],
+        inbox=inbox.settings(),
+        mail_problem=describe(inbox.settings().error, None),
         problem=missions.problem(row) if row.enabled else "",
+    )
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def site_page(request, pk=None):
+    """One website and his account on it."""
+    row = get_object_or_404(sites.listed(), pk=pk) if pk else None
+    fields = ("name", "address", "login", "username", "about", "enabled")
+    initial = {name: getattr(row, name) for name in fields} if row else {}
+    if row:
+        initial["hosts"] = "\n".join(row.hosts)
+    removing = row and "remove" in request.POST
+    form = SiteForm(
+        None if removing else request.POST or None, initial=initial, label_suffix=""
+    )
+    if row:
+        form.fields["address"].widget.attrs["readonly"] = True
+    if request.method == "POST" and (removing or form.is_valid()):
+        try:
+            if removing:
+                sites.remove(row.pk, request.user)
+            else:
+                sites.save(request.user, pk=pk, **form.cleaned_data)
+        except (services.Conflict, VaultError) as exc:
+            if removing:
+                messages.error(request, str(exc))
+                return redirect("site", pk)
+            form.add_error(None, problem(exc))
+        else:
+            said = "اتشال الموقع وحسابه وصلاحياته." if removing else "اتحفظ الموقع."
+            messages.success(request, said)
+            return redirect("operator")
+    return portal_page(request, "site.html", form=form, row=row)
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def inbox_page(request):
+    """His own mailbox."""
+    row = inbox.settings()
+    form = InboxForm(
+        request.POST or None,
+        label_suffix="",
+        initial={
+            "host": row.host,
+            "port": row.port,
+            "username": row.username,
+            "enabled": row.enabled or not row.host,
+        },
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            inbox.save(request.user, **form.cleaned_data)
+        except (services.Conflict, VaultError) as exc:
+            form.add_error(None, problem(exc))
+        else:
+            messages.success(request, "اتحفظ الإيميل.")
+            return redirect("operator")
+    return portal_page(
+        request,
+        "inbox.html",
+        form=form,
+        row=row,
+        problem=describe(row.error, None),
     )
 
 

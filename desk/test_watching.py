@@ -193,7 +193,8 @@ class NoticingTests(WatchSetup, TestCase):
         self.assertEqual(self.signs, signs)  # It is left alone for an hour.
         self.broken = {"/messages/": "site_down", "/offers/": "site_down"}
         self.look()
-        self.assertEqual(Watcher.objects.get().error, "site_down")
+        self.place.refresh_from_db()
+        self.assertEqual(self.place.error, "site_down")
         other.refresh_from_db()
 
     def test_reading_marks_only_what_was_shown(self):
@@ -277,8 +278,11 @@ class LimitTests(WatchSetup, TestCase):
         self.look()
         self.look()
         self.assertEqual(Notice.objects.filter(kind="problem").count(), 1)
-        row = Watcher.objects.get()
-        self.assertGreater(row.next_at, timezone.now() + timedelta(minutes=50))
+        self.place.refresh_from_db()
+        later = timezone.now() + timedelta(minutes=50)
+        self.assertGreater(self.place.retry_at, later)
+        Watcher.objects.update(next_at=None)
+        self.assertFalse(watching.advance())
 
     def test_a_site_that_is_down_is_reported_once(self):
         self.fault = "site_down"
@@ -319,7 +323,7 @@ class LimitTests(WatchSetup, TestCase):
 
 class ChoosingTests(WatchSetup, TestCase):
     def test_exploring_only_suggests_and_sends_nothing(self):
-        permits.give(SEND, self.owner)
+        permits.give(SEND, self.place, self.owner)
         mission = watching.explore(self.owner)
         self.step(says("watch", name="الشغل"))
         item = Watch.objects.get(address="/jobs/")
@@ -338,7 +342,9 @@ class ChoosingTests(WatchSetup, TestCase):
             watching.accept([item.pk], self.owner)
 
     def test_a_suggestion_is_not_counted_on(self):
-        Watch.objects.create(name="الشغل", address="/jobs/", state="suggested")
+        Watch.objects.create(
+            site=self.place, name="الشغل", address="/jobs/", state="suggested"
+        )
         self.start()
         self.step(says("watch", name="الشغل", until="رد"))
         self.assertNotIn("الشغل (/jobs/)", self.content()[1])
@@ -372,12 +378,15 @@ class ChoosingTests(WatchSetup, TestCase):
         self.look(judges("ignore", done=[1]))
         self.assertEqual(self.page.state, "active")
 
+    def path(self, text):
+        return watching.path_of(text, self.place)
+
     def test_addresses_stay_inside_the_site(self):
-        self.assertEqual(watching.path_of("http://127.0.0.1:8200/a/?b=1#c"), "/a/?b=1")
-        self.assertEqual(watching.path_of("//evil.test/"), "/")
+        self.assertEqual(self.path("http://127.0.0.1:8200/a/?b=1#c"), "/a/?b=1")
+        self.assertEqual(self.path("//evil.test/"), "/")
         for bad in ("messages", "////evil.test/", "", "http://x.test", "/" + "a" * 300):
             with self.assertRaises(Conflict):
-                watching.path_of(bad)
+                self.path(bad)
         with self.assertRaises(Conflict):
             watching.add("x", "/messages/", self.owner)
 

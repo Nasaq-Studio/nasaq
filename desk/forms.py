@@ -2,7 +2,17 @@ import unicodedata
 
 from django import forms
 
-from .models import Brief, Fact, ModelEntry, Persona, Project, Routine, Watcher
+from . import sites
+from .models import (
+    Brief,
+    Fact,
+    ModelEntry,
+    Persona,
+    Project,
+    Routine,
+    Site,
+    Watcher,
+)
 
 
 class ProjectForm(forms.Form):
@@ -290,7 +300,24 @@ class SuggesterForm(forms.Form):
         self.fields["primary"].queryset = model_rows(entries, current)
 
 
-class RoutineForm(forms.Form):
+class OnSiteForm(forms.Form):
+    """Asks which site when there are several. A single one is still named, so that
+    a page that was opened earlier never starts something on another."""
+
+    site = forms.ModelChoiceField(
+        Site.objects.none(), label="على أنهي موقع؟", required=False, empty_label=None
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        rows = self.fields["site"].queryset = sites.usable()
+        self.several = len(rows) > 1
+        if not self.several:
+            self.fields["site"].widget = forms.HiddenInput()
+            self.fields["site"].initial = rows[0].pk if rows else None
+
+
+class RoutineForm(OnSiteForm):
     goal = forms.CharField(
         label="يعمل إيه؟",
         max_length=1000,
@@ -329,7 +356,7 @@ class WatcherForm(forms.Form):
         self.fields["primary"].queryset = model_rows(entries, current)
 
 
-class WatchForm(forms.Form):
+class WatchForm(OnSiteForm):
     name = forms.CharField(label="اسمها", max_length=100)
     address = forms.CharField(
         label="عنوانها",
@@ -347,21 +374,6 @@ class OperatorForm(forms.Form):
         required=False,
         help_text="يقرأ صفحات الموقع ويقرر الخطوة التالية. المهمة الواحدة قد تحتاج عشرات النداءات.",
     )
-    username = forms.CharField(
-        label="اسم حساب الموقع",
-        max_length=150,
-        widget=forms.TextInput(attrs={"dir": "ltr"}),
-    )
-    password = forms.CharField(
-        label="كلمة مرور الموقع",
-        max_length=200,
-        required=False,
-        strip=False,
-        widget=forms.PasswordInput(
-            attrs={"autocomplete": "new-password", "dir": "ltr"}
-        ),
-        help_text="تُحفظ مشفّرة ولا تصل إلى الموديل. اتركها فارغة للإبقاء على الحالية.",
-    )
     about = forms.CharField(
         label="ما يعرفه عنك",
         max_length=3000,
@@ -378,6 +390,84 @@ class OperatorForm(forms.Form):
     def __init__(self, *args, entries, current, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["primary"].queryset = model_rows(entries, current)
+
+
+def secret_field(label):
+    return forms.CharField(
+        label=label,
+        max_length=200,
+        required=False,
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "new-password", "dir": "ltr"}
+        ),
+        help_text="بتتحفظ مشفّرة ومابتوصلش للموديل. سيبها فاضية لو مش هتغيّرها.",
+    )
+
+
+class SiteForm(forms.Form):
+    name = forms.CharField(label="اسم الموقع", max_length=60)
+    address = forms.CharField(
+        label="عنوانه",
+        max_length=200,
+        widget=forms.TextInput(
+            attrs={"dir": "ltr", "placeholder": "https://example.com"}
+        ),
+        help_text="المتصفح بيفتح العنوان ده وبس.",
+    )
+    login = forms.CharField(
+        label="صفحة الدخول",
+        max_length=400,
+        initial="/login/",
+        widget=forms.TextInput(attrs={"dir": "ltr"}),
+        help_text="تقدر تلزق اللينك كامل.",
+    )
+    username = forms.CharField(
+        label="اسم حسابه أو إيميله هناك",
+        max_length=150,
+        widget=forms.TextInput(attrs={"autocomplete": "off", "dir": "ltr"}),
+        help_text="حساب خاص بيه هو. لو الموقع بيطلب كود مع كل دخول، مش هيعرف يدخل.",
+    )
+    password = secret_field("كلمة المرور")
+    about = forms.CharField(
+        label="بيعمل إيه هناك؟",
+        max_length=500,
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text="مثال: سوق شغل حر، بيدوّر فيه على شغل مواقع ويرد على العملا.",
+    )
+    hosts = forms.CharField(
+        label="عناوين تانية الموقع محتاجها",
+        max_length=1000,
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 2,
+                "dir": "ltr",
+                "placeholder": "https://accounts.example.com",
+            }
+        ),
+        help_text="اختياري، عنوان في كل سطر. زي صفحة دخول على عنوان تاني. اكتب اللي بتثق فيه بس، لأن كلمة المرور ممكن تتكتب هناك.",
+    )
+    enabled = forms.BooleanField(
+        label="اسمحله يشتغل عليه", required=False, initial=True
+    )
+
+
+class InboxForm(forms.Form):
+    host = forms.CharField(
+        label="سيرفر استقبال الإيميل (IMAP)",
+        max_length=200,
+        widget=forms.TextInput(attrs={"dir": "ltr", "placeholder": "imap.example.com"}),
+    )
+    port = forms.IntegerField(label="البورت", min_value=1, max_value=65535, initial=993)
+    username = forms.CharField(
+        label="الإيميل",
+        max_length=150,
+        widget=forms.TextInput(attrs={"autocomplete": "off", "dir": "ltr"}),
+    )
+    password = secret_field("كلمة المرور")
+    enabled = forms.BooleanField(label="يقرا الإيميل ده", required=False, initial=True)
 
 
 class VoiceForm(forms.Form):

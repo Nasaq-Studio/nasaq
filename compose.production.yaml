@@ -4,6 +4,7 @@ x-production: &production
   environment: !override
     NASAQ_ENV: production
     NASAQ_HOST: ${NASAQ_HOST:?Set NASAQ_HOST to the name of the app}
+    NASAQ_BROWSER: http://browser:8900
     NASAQ_ISSUER: https://${NASAQ_AUTH_HOST:?Set NASAQ_AUTH_HOST to the name of the sign-in}/realms/nasaq
 
 services:
@@ -12,9 +13,10 @@ services:
   web:
     <<: *production
     ports: !reset []
-  # The browser opens the practice site only, and there is none on a server.
+  # The practice site is on the owner's own computer only.
   browser:
-    profiles: [development]
+    environment:
+      PRACTICE: ""
   auth:
     environment:
       BASE_URL: https://${NASAQ_AUTH_HOST}
