@@ -44,6 +44,7 @@ def add(goal, every, at, actor):
 
 @transaction.atomic
 def remove(pk, actor):
+    Runtime.objects.select_for_update().get(pk=1)  # Not while the worker starts it.
     if Routine.objects.filter(pk=pk, active=True).update(active=False):
         Event.objects.create(kind=Event.Kind.ROUTINE_REMOVED, actor=actor)
 

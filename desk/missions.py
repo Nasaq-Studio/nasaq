@@ -12,6 +12,7 @@ import logging
 import re
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from . import browser, files, gateway, permits, providers, team, usage, vault
 from .adapters import ProviderError
@@ -395,7 +396,9 @@ def _claim():
         return None, None
     if not Mission.objects.filter(state__in=Mission.OPEN).exists():
         row = settings()
-        line = Mission.objects.filter(state=Mission.State.QUEUED).order_by("pk")
+        # Locked, because the owner may be removing it from the line.
+        line = Mission.objects.select_for_update().order_by("pk")
+        line = line.filter(state=Mission.State.QUEUED)
         if row.enabled and not problem(row) and (following := line.first()):
             following.state = Mission.State.ACTIVE
             following.save(update_fields=["state"])
@@ -407,9 +410,18 @@ def _claim():
     # The worker stopped while it was sending this. Never send it again by itself.
     mission.moves.filter(state=Move.State.RUNNING).update(state=Move.State.LOST)
     move = mission.moves.filter(state=Move.State.APPROVED).first()
+    if move and move.permit_id:
+        if not (settings().enabled and permits.holds(move)):
+            # The owner took the permission back before it was sent, so ask.
+            move.state, move.permit = Move.State.WAITING, None
+            move.save(update_fields=["state", "permit"])
+            mission.state = Mission.State.WAITING
+            mission.save(update_fields=["state"])
+            return None, None
+        move.created_at = timezone.now()  # Counts on the day it is sent.
     if move:
         move.state = Move.State.RUNNING
-        move.save(update_fields=["state"])
+        move.save(update_fields=["state", "created_at"])
     return mission, move
 
 

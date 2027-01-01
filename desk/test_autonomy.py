@@ -160,6 +160,39 @@ class PermitTests(FormSite, TestCase):
         for data in ({"permit": "x"}, {}):
             self.assertEqual(self.client.post(url, data).status_code, 400)
 
+    def test_taking_it_back_stops_what_was_not_sent_yet(self):
+        permit = self.allow()
+        _, _, move = self.step(says("click", n=3))
+        self.assertEqual(move.state, "approved")
+        permits.remove(permit.pk, self.owner)
+        self.assertFalse(missions.advance())
+        move.refresh_from_db()
+        self.assertEqual((move.state, move.permit), ("waiting", None))
+        self.assertEqual(move.mission.state, "waiting")
+        self.assertEqual(len(self.sent()), 1)
+
+    def test_what_waited_overnight_counts_on_the_day_it_is_sent(self):
+        permit = self.allow()
+        Permit.objects.update(per_day=1)
+        Move.objects.update(created_at=timezone.now() - timedelta(days=1))
+        _, _, move = self.step(says("click", n=3))
+        Move.objects.update(created_at=timezone.now() - timedelta(days=1))
+        missions.advance()
+        self.assertEqual(permits.used(permit), 1)
+        self.assertIsNone(permits.match(self.form))
+
+    def test_the_button_value_and_the_query_are_part_of_it(self):
+        self.allow()
+        address = "http://simulator.test/jobs/1/apply/"
+        for sends in (
+            [address, "action", "withdraw"],
+            [address + "?urgent=yes", "", ""],
+            [address + "x" * 400, "", ""],
+        ):
+            self.assertIsNone(permits.match(self.form | {"sends": sends}))
+        with self.assertRaises(Conflict):
+            permits.give(self.form | {"sends": [address + "x" * 400]}, self.owner)
+
     def test_cancelling_stops_what_was_allowed(self):
         self.allow()
         _, mission, _ = self.step(says("click", n=3))

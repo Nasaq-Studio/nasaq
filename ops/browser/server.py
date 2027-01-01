@@ -27,7 +27,7 @@ MAX_TEXT = 30_000
 WAIT = 10_000
 READ = (Path(__file__).parent / "page.js").read_text(encoding="utf-8")
 # What a click would send, without hidden fields such as the form token.
-FORM = """(button) => {
+FORM = """async (button) => {
   const form = button.form;
   if (!form || button.type !== "submit") return null;
   const method = button.getAttribute("formmethod") || form.getAttribute("method") || "get";
@@ -43,10 +43,16 @@ FORM = """(button) => {
     if (e.type === "password") value = "(hidden)";
     if (e.type === "file") {
       value = [...e.files].map((file) => file.name).join(", ");
-      if (value) files.push(...(e.nasaqFiles ?? ["unknown"]));
+      files.push(...e.files);
     }
     fields.push([label, value]);
   }
+  const read = (file) => new Promise((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done(reader.result.split(",")[1] ?? "");
+    reader.onerror = fail;
+    reader.readAsDataURL(file);
+  });
   return {
     button: clean(button.innerText || button.value),
     // Read from the attributes: the properties give the page itself, or a field of
@@ -58,7 +64,7 @@ FORM = """(button) => {
     ],
     valid: form.noValidate || form.checkValidity(),
     fields,
-    files,
+    files: await Promise.all(files.map(read)),
   };
 }"""
 log = logging.getLogger("browser")
@@ -74,15 +80,17 @@ class Browser:
         self.chromium = self.page = None
         self.mission = None
         self.view = 0
-        self.writing = False
+        self.writing = None  # The only address that may receive data now.
         self.downloads = []
 
     def _guard(self, route):
         request = route.request
-        if not request.url.startswith(SITE + "/") or (
-            request.method not in ("GET", "HEAD") and not self.writing
-        ):
+        if not request.url.startswith(SITE + "/"):
             return route.abort()
+        if request.method not in ("GET", "HEAD"):
+            if request.url != self.writing:
+                return route.abort()
+            self.writing = None  # Once.
         return route.continue_()
 
     def start(self, mission, username, password):
@@ -106,7 +114,7 @@ class Browser:
         self.page.on("download", self.downloads.append)
         self._open("/login/")
         try:
-            self.writing = True
+            self.writing = self.page.url
             self.page.fill("input[name=username]", username)
             self.page.fill("input[name=password]", password)
             self.page.click("main form button")
@@ -114,7 +122,7 @@ class Browser:
         except Error:
             raise Failure("site_login") from None
         finally:
-            self.writing = False
+            self.writing = None
         if "/login/" in self.page.url:
             raise Failure("site_login")
         self.mission = mission
@@ -198,11 +206,6 @@ class Browser:
                     for name, body in rows
                 ]
             )
-            # What the field holds, so that an approval covers the content too.
-            item.evaluate(
-                "(e, digests) => { e.nasaqFiles = digests }",
-                [hashlib.sha256(body).hexdigest() for _, body in rows],
-            )
         except Error:
             raise Failure("not_filled") from None
         return {}
@@ -228,9 +231,15 @@ class Browser:
         if view != self.view:
             raise Failure("changed")
         item = self._find(number)
+        sending = False
         try:
             form = item.evaluate(FORM)
             if form:
+                # What the fields hold now, so that an approval covers the content too.
+                form["files"] = [
+                    hashlib.sha256(base64.b64decode(body)).hexdigest()
+                    for body in form["files"]
+                ]
                 body = json.dumps([self.page.url, form], ensure_ascii=False)
                 seal = hashlib.sha256(body.encode()).hexdigest()
                 if not form["valid"]:
@@ -239,7 +248,7 @@ class Browser:
                     return {"form": form, "seal": seal}
                 if not hmac.compare_digest(seal, str(approved)):
                     raise Failure("changed")
-                self.writing = True
+                self.writing, sending = form["sends"][0].split("#")[0], True
             elif approved is not None:
                 raise Failure("changed")
             before, self.downloads[:] = self.page.url, []
@@ -250,9 +259,9 @@ class Browser:
                 return self._download(before)
         except Error:
             # After an approved click the site may have received the form.
-            raise Failure("unsure" if self.writing else "not_clicked") from None
+            raise Failure("unsure" if sending else "not_clicked") from None
         finally:
-            self.writing = False
+            self.writing = None
         return {}
 
     def back(self):

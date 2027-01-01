@@ -17,19 +17,28 @@ PER_DAY = 5
 
 
 def place(form):
-    """Where a form is sent, the same for every job or message."""
-    return re.sub(r"\d+", "#", urlsplit(str(form["sends"][0])).path)[:300]
+    """Where a form is sent and what its button adds, the same for every job or message.
+
+    Empty when it is too long to compare.
+    """
+    address, name, value = (*map(str, form["sends"]), "", "")[:3]
+    parts = urlsplit(address)
+    text = parts.path + (f"?{parts.query}" if parts.query else "")
+    text += f" {name}={value}" if name else ""
+    text = re.sub(r"\d+", "#", text)
+    return text if len(text) <= 300 else ""
 
 
-def used(permit):
+def used(permit, besides=None):
     start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
     sent = Move.objects.filter(permit=permit, created_at__gte=start)
-    return sent.exclude(state__in=["refused", "failed"]).count()
+    sent = sent.exclude(state__in=["refused", "failed"])
+    return sent.exclude(pk=besides).count()
 
 
 def match(form):
     """The permit that covers this form and still has room today."""
-    if not form.get("sends"):
+    if not form.get("sends") or not place(form):
         return None
     permit = Permit.objects.filter(
         button=form["button"], path=place(form), active=True
@@ -37,9 +46,15 @@ def match(form):
     return permit if permit and used(permit) < permit.per_day else None
 
 
+def holds(move):
+    """Whether the permit of a move still stands at the moment of sending it."""
+    permit = Permit.objects.select_for_update().get(pk=move.permit_id)
+    return permit.active and used(permit, besides=move.pk) < permit.per_day
+
+
 @transaction.atomic
 def give(form, actor):
-    if not form.get("sends") or not form["button"]:
+    if not form.get("sends") or not form["button"] or not place(form):
         raise Conflict("الزر ده مش واضح، فلازم أسألك كل مرة.")
     permit, created = Permit.objects.get_or_create(
         button=form["button"][:200],
