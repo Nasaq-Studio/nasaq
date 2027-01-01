@@ -1,24 +1,77 @@
 """Several sites, each with its own account and permissions, and the mailbox."""
 
 import json
+from io import StringIO
 from unittest.mock import patch
 
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management import CommandError, call_command
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
-from . import inbox, missions, permits, routines, services, sites, vault, watching
+from . import (
+    inbox,
+    missions,
+    permits,
+    providers,
+    routines,
+    services,
+    sites,
+    vault,
+    watching,
+)
 from .adapters import Reply
 from .browser import BrowserError
 from .errors import Conflict
-from .models import Event, Inbox, Mission, Move, Notice, Operator, Site, Watch
+from .models import (
+    Event,
+    Inbox,
+    Mission,
+    Move,
+    Notice,
+    Operator,
+    Provider,
+    Site,
+    Watch,
+)
 from .test_autonomy import SEND, FormSite
 from .test_missions import MissionSetup, says
 from .test_signin import sign_in
 from .test_watching import WatchSetup, judges
 
 OTHER = {"name": "Other", "address": "https://work.example.com", "password": "pw-2"}
+
+
+class MoveTests(MissionSetup, TestCase):
+    def test_moved_data_starts_on_a_server(self):
+        plan = providers.create(self.owner, "My plan", Provider.Kind.CLAUDE_CLI)
+        providers.set_enabled(plan.pk, self.owner, True)
+        practice = Site.objects.get()
+        Site.objects.filter(pk=practice.pk).update(address="http://practice.test")
+        real = sites.save(
+            self.owner, login="/login", username="me", enabled=True, **OTHER
+        )
+        with self.assertRaises(CommandError):
+            call_command("moved")  # On the owner's own computer.
+        plan.refresh_from_db()
+        self.assertTrue(plan.enabled)
+        kept = Provider.objects.filter(enabled=True).exclude(pk=plan.pk)
+        kept = set(kept.values_list("pk", flat=True))
+        with override_settings(ENVIRONMENT="production"):
+            with self.assertRaisesMessage(ImproperlyConfigured, "manage.py moved"):
+                providers.enforce_environment()
+            out = StringIO()
+            call_command("moved", stdout=out)
+            providers.enforce_environment()
+            events = Event.objects.count()
+            call_command("moved", stdout=StringIO())  # Once more changes nothing.
+        self.assertEqual(Event.objects.count(), events)
+        self.assertIn("My plan", out.getvalue())
+        on = Provider.objects.filter(enabled=True).values_list("pk", flat=True)
+        self.assertEqual(set(on), kept)
+        self.assertEqual(list(sites.usable()), [real])
 
 
 class SiteTests(MissionSetup, TestCase):

@@ -59,6 +59,11 @@ FORM = """async (button) => {
     }
     fields.push([label, value]);
   }
+  // An editor that is not a field. A script copies its text into a hidden one.
+  for (const e of document.querySelectorAll("[contenteditable]")) {
+    const text = e.isContentEditable && e.checkVisibility() && e.innerText.trim();
+    if (text) fields.push([clean(e.ariaLabel || e.dataset.placeholder) || "text", text]);
+  }
   const read = (file) => new Promise((done, fail) => {
     const reader = new FileReader();
     reader.onload = () => done(reader.result.split(",")[1] ?? "");
@@ -66,7 +71,7 @@ FORM = """async (button) => {
     reader.readAsDataURL(file);
   });
   return {
-    button: clean(button.innerText || button.value),
+    button: clean(button.innerText || button.value || button.ariaLabel || button.title),
     // Read from the attributes: the properties give the page itself, or a field of
     // the form that happens to be called "action".
     sends: [
@@ -79,12 +84,27 @@ FORM = """async (button) => {
     files: await Promise.all(files.map(read)),
   };
 }"""
+# The button beside a field, for pages where Enter does nothing. Without a form only its
+# words tell which one it is, so "Forgot password?" and "Sign in with ..." do not count.
+BUTTON = """(field) => {
+  const shown = (e) => e.offsetParent && !e.disabled;
+  const words = (e) => (e.innerText || e.value || e.ariaLabel || "").replace(/\\s+/g, " ").trim();
+  const says = /^(log ?-?in|log ?-?on|sign ?-?in|submit|continue|next|enter|(تسجيل )?(ال)?دخول|متابعة|التالي|استمرار)$/i;
+  for (let box = field.form || field.parentElement; box; box = box.parentElement) {
+    const all = [...box.querySelectorAll("button, input[type=submit], input[type=button], [role=button]")].filter(
+      (e) => shown(e) && field.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const found = all.find((e) => says.test(words(e)))
+      || (field.form && all.find((e) => e.form === field.form && e.type === "submit" && e.hasAttribute("type")));
+    if (found) return found;
+  }
+  return null;
+}"""
 PASSWORD = "input[type=password]:visible"
 NAMES = (  # The surest first.
     "input[autocomplete~=username]:visible",
     "input[type=email]:visible",
-    "form[method=post i] input:is([type=text], :not([type])):visible",
-    "input:is([type=text], :not([type])):visible",
+    "form[method=post i] input:is([type=text], :not([type])):not([readonly]):visible",
+    "input:is([type=text], :not([type])):not([readonly]):visible",
 )
 CODE = (
     "input[autocomplete=one-time-code]:visible, input[name*=otp i]:visible, "
@@ -178,6 +198,7 @@ class Browser:
         self.blocked = self.outside = False
         self.replied = 0
         self.sent = False  # Something left while signing in.
+        self.gone = None  # When the form of the sign-in disappeared.
         self.code = ""  # Never shown in a page afterwards.
         self.code_for = None  # The mission whose sign-in waits for a code, and its key.
         self.clicking = False
@@ -415,16 +436,31 @@ class Browser:
             name.fill(username)
         self.submitting = True
         if not field.count():  # Some sites ask for the name first.
-            name.press("Enter")
+            self._submit(name)
             field.wait_for()
         self.replied = 0
         field.fill(password)
-        field.press("Enter")
+        self._submit(field)
         if not self._until(self._accepted):
             if self.page.locator(CODE).count():
                 raise Failure("site_code")
             robot = self.page.locator(CAPTCHA).count()
             raise Failure("site_captcha" if robot else "site_login")
+
+    def _submit(self, field):
+        """Press Enter, and then the button if that did nothing."""
+        self.sent, self.gone = False, None
+        before = self.page.url
+        field.press("Enter")
+        for _ in range(8):
+            self.page.wait_for_timeout(200)
+            if self.sent or self.page.url != before or not field.is_visible():
+                return
+        try:
+            if button := field.evaluate_handle(BUTTON, timeout=2000).as_element():
+                button.click()
+        except Error:
+            pass  # The page moved on by itself.
 
     def _accepted(self):
         if self.page.locator(PASSWORD).count():
@@ -434,7 +470,11 @@ class Browser:
         if self.page.locator(CODE).count():
             return False
         # The form is gone before the answer comes on some sites.
-        return True if self.replied else None
+        if self.replied:
+            return True
+        # Others check the account inside the page and send nothing.
+        self.gone = self.gone or time.monotonic()
+        return True if not self.sent and time.monotonic() - self.gone > 3 else None
 
     def stop(self):
         chromium, self.chromium = self.chromium, None
@@ -460,10 +500,21 @@ class Browser:
         if not self.page or self.mission != mission:
             raise Failure("no_session")
 
+    def _settle(self):
+        """Wait while a script still draws the page, but not for one that never rests."""
+        self.page.wait_for_load_state()
+        ends, before = time.monotonic() + WAIT / 2000, 0
+        while time.monotonic() < ends:
+            size = self.page.evaluate("document.body?.innerText.trim().length ?? 0")
+            if size and size == before:
+                return
+            before = size
+            self.page.wait_for_timeout(300)
+
     def look(self):
         self._drop()
         try:
-            self.page.wait_for_load_state()
+            self._settle()
             text = self.page.evaluate(READ)
             image = self.page.screenshot(type="jpeg", quality=55, full_page=True)
             title = self.page.title()
@@ -490,6 +541,7 @@ class Browser:
             raise Failure("invalid_request")
         try:
             response = self.page.goto(self.site + path)
+            self._settle()
             if urlsplit(self.page.url).path == urlsplit(login).path:
                 raise Failure("no_session")
             missing = response.status in (403, 404, 410)
@@ -597,8 +649,10 @@ class Browser:
                 raise Failure("changed")
             before, self.downloads[:] = self.page.url, []
             self.blocked = self.outside = False
-            opens = not form and item.evaluate("e => e.tagName === 'A'")
-            name = item.evaluate("e => (e.innerText || e.value || e.ariaLabel || '')")
+            opens = not form and item.evaluate("e => e.tagName === 'A' && !!e.href")
+            name = item.evaluate(
+                "e => e.innerText || e.value || e.ariaLabel || e.title || ''"
+            )
             self.clicking = not form
             item.click()
             self.page.wait_for_load_state()

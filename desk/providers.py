@@ -112,6 +112,7 @@ def enforce_environment():
         raise ImproperlyConfigured(
             "Development-only providers are enabled in production: "
             + ", ".join(blocked)
+            + ". After moving data to a server, run: python manage.py moved"
         )
 
 

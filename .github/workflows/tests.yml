@@ -22,6 +22,18 @@ jobs:
         run: docker compose --profile test run --rm tests python manage.py test desk
       - name: Every model change has a migration
         run: docker compose --profile test run --rm tests python manage.py makemigrations --check --dry-run
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t nasaq-browser:test ops/browser
+      - name: Sign in to practice sites
+        run: >
+          docker run --rm --init --network none --tmpfs /tmp
+          -v "$PWD/ops/browser/test_server.py:/app/test_server.py:ro"
+          nasaq-browser:test python test_server.py
   code:
     runs-on: ubuntu-latest
     timeout-minutes: 10

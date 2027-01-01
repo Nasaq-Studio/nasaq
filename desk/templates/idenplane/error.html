@@ -15,7 +15,7 @@
     <div class="enter">
       <h1>الدخول <em>ماكملش</em></h1>
       <p role="alert">
-        {% if error == "temporarily_unavailable" %}خدمة الدخول مابتردش. اتأكد إن Docker شغال، وشغّل <bdi>start.ps1</bdi> تاني.
+        {% if error == "temporarily_unavailable" %}خدمة الدخول مابتردش. اتأكد إن Docker شغال. على جهازك شغّل <bdi>start.ps1</bdi>، وعلى السيرفر <bdi>docker compose up -d</bdi>.
         {% elif error == "not_owner" %}الحساب ده مش معاه دور <bdi>nasaq-owner</bdi> في Idenplane.
         {% elif error == "already_linked" %}نَسَق مربوط بحساب Idenplane تاني.
         {% elif error == "user_disabled" %}حساب المالك متوقف في نَسَق.
