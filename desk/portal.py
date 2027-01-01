@@ -6,7 +6,7 @@ from datetime import timedelta
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -18,9 +18,11 @@ from . import (
     inference,
     providers,
     services,
+    speech,
     suggestions,
     team,
     usage,
+    voices,
 )
 from .adapters import ProviderError
 from .auth import confirmed
@@ -38,13 +40,18 @@ from .forms import (
     RouteForm,
     SuggesterForm,
     TaskForm,
+    VoiceForm,
     to_usd,
 )
-from .models import Call, ModelEntry, Persona, Provider, Purpose
+from .models import Call, ModelEntry, Persona, Provider, Purpose, Voice
 from .vault import VaultError
 from .views import page
 
-READY = (Provider.Kind.ANTHROPIC, Provider.Kind.OPENAI_COMPATIBLE)
+READY = (
+    Provider.Kind.ANTHROPIC,
+    Provider.Kind.OPENAI_COMPATIBLE,
+    Provider.Kind.AZURE_SPEECH,
+)
 
 
 def kinds():
@@ -90,6 +97,10 @@ def index(request):
         rows=rows,
         uses=uses,
         suggester=suggester,
+        spoken=[
+            {"label": row.get_language_display(), "row": row, "on": voices.active(row)}
+            for row in voices.chosen().values()
+        ],
         suggester_usable=bool(
             suggester.primary and providers.usable(suggester.primary)
         ),
@@ -160,7 +171,8 @@ def create(request):
         except (services.Conflict, VaultError) as exc:
             form.add_error(None, problem(exc))
         else:
-            messages.success(request, "أُضيف البروفايدر معطّلًا. أضف موديلًا ثم اختبره.")
+            item = "صوتًا" if provider.is_speech else "موديلًا"
+            messages.success(request, f"أُضيف البروفايدر معطّلًا. أضف {item} ثم اختبره.")
             return redirect("provider", pk=provider.pk)
     return portal_page(
         request, "provider_new.html", form=form, kind=Provider.Kind(kind).label
@@ -183,22 +195,24 @@ def problem(exc):
 def provider(request, pk):
     row = get_object_or_404(Provider, pk=pk)
     action = request.POST.get("action", "") if request.method == "POST" else ""
-    custom_url = row.kind == Provider.Kind.OPENAI_COMPATIBLE
+    custom_url = row.kind in Provider.WITH_ADDRESS
     names = None
     forms = {
         "settings": ProviderForm(
             request.POST if action == "settings" else None,
-            custom_url=custom_url,
+            kind=row.kind,
             subscription=row.is_subscription,
             initial={
                 "name": row.name,
-                "base_url": row.base_url,
+                "base_url": providers.region(row) if row.is_speech else row.base_url,
                 "monthly_limit": to_usd(row.monthly_limit),
                 "share_notes": row.share_notes,
             },
         ),
         "key": KeyForm(request.POST if action == "key" else None),
-        "model": NewModelForm(request.POST if action == "model" else None),
+        "model": NewModelForm(
+            request.POST if action == "model" else None, speech=row.is_speech
+        ),
     }
     form = forms.get(action)
     if request.method == "POST" and (form is None or form.is_valid()):
@@ -232,7 +246,7 @@ def provider(request, pk):
                 names = gateway.list_models(row)
                 known = set(row.models.values_list("identifier", flat=True))
                 names = [name for name in names if name not in known]
-                forms["model"] = NewModelForm(names=names)
+                forms["model"] = NewModelForm(names=names, speech=row.is_speech)
             else:
                 return HttpResponseBadRequest()
         except (services.Conflict, VaultError, ProviderError) as exc:
@@ -268,6 +282,7 @@ def model(request, pk):
     form = ModelForm(
         request.POST if action == "save" else None,
         subscription=entry.provider.is_subscription,
+        speech=entry.provider.is_speech,
         initial={
             "label": entry.label,
             "input_price": to_usd(entry.input_price),
@@ -291,8 +306,11 @@ def model(request, pk):
         return redirect("provider-model", pk=pk)
     if action == "save":
         if form.is_valid():
+            values = form.cleaned_data
+            if entry.provider.is_speech:  # Only what it is sent has a price.
+                values["output_price"] = None if values["input_price"] is None else 0
             providers.save_model(
-                entry.provider_id, request.user, entry.identifier, **form.cleaned_data
+                entry.provider_id, request.user, entry.identifier, **values
             )
             messages.success(request, "حُفظ الموديل.")
             return redirect("provider", pk=entry.provider_id)
@@ -386,6 +404,80 @@ def suggester_page(request):
         usable=bool(row.primary and providers.usable(row.primary)),
         problem=describe(row.error, row.primary.provider if row.primary else None),
     )
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def voice_page(request):
+    """Choose a voice for each language, and listen before saving."""
+    action = request.POST.get("action", "")
+    language = request.POST.get("language", "")
+    rows = voices.chosen()
+    if request.method == "POST" and (
+        action not in ("save", "listen") or language not in rows
+    ):
+        return HttpResponseBadRequest()
+    items = []
+    for code, row in rows.items():
+        form = VoiceForm(
+            request.POST if code == language else None,
+            prefix=code,
+            entries=voices.choices(code, row.entry),
+            device="الصوت المحلي" if code == "ar" else "صوت المتصفح",
+            initial={"entry": row.entry_id, "speed": row.speed},
+        )
+        last = Call.objects.filter(model=row.entry, purpose="speak").first()
+        items.append(
+            {
+                "code": code,
+                "label": row.get_language_display(),
+                "row": row,
+                "form": form,
+                "off": bool(row.entry) and not voices.active(row),
+                "problem": last and describe(last.error, row.entry.provider),
+            }
+        )
+    if action == "listen":
+        return _listen(
+            language, next(i for i in items if i["code"] == language)["form"]
+        )
+    if action == "save":
+        form = next(item["form"] for item in items if item["code"] == language)
+        if form.is_valid():
+            try:
+                voices.save(request.user, language, **form.cleaned_data)
+            except services.Conflict as exc:
+                form.add_error(None, str(exc))
+            else:
+                messages.success(request, "حُفظ الصوت، ويعمل من الرد التالي.")
+                return redirect("voice")
+    offered = Provider.objects.filter(kind=Provider.Kind.AZURE_SPEECH).exists()
+    return portal_page(request, "voice.html", items=items, offered=offered)
+
+
+def _listen(language, form):
+    """Audio for the page's script, or the reason as text."""
+
+    def refuse(text):
+        return JsonResponse({"error": text}, status=409)
+
+    if not form.is_valid():
+        return refuse("راجع الصوت والسرعة.")
+    entry, text = form.cleaned_data["entry"], voices.sample(language)
+    try:
+        if entry:
+            audio = gateway.speak(entry, text, form.cleaned_data["speed"]).data
+        elif language == Voice.LANGUAGES[0][0]:
+            audio = speech.synthesize(text)
+        else:
+            return refuse("صوت المتصفح يُسمع من الاستوديو بزر Test voice.")
+    except speech.SpeechError:
+        return refuse("تعذّر تشغيل الصوت المحلي. أعد المحاولة بعد قليل.")
+    except (services.Conflict, VaultError) as exc:
+        return refuse(problem(exc))
+    except ProviderError as exc:
+        return refuse(describe(exc.code, entry.provider) or problem(exc))
+    return HttpResponse(audio, content_type="audio/wav")
 
 
 def team_view(request, template, **context):

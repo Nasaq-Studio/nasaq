@@ -18,17 +18,25 @@ class SpeechTests(TestCase):
         self.voice = self.enterContext(patch("desk.speech._voice")).return_value
 
     def test_private_endpoint(self):
-        self.assertEqual(Client().post(self.url, {"text": "مرحبا"}).status_code, 302)
+        self.assertEqual(
+            Client().post(self.url, {"text": "مرحبا", "language": "ar"}).status_code,
+            302,
+        )
         self.assertEqual(self.client.get(self.url).status_code, 405)
         browser = Client(enforce_csrf_checks=True)
         browser.force_login(self.owner)
-        self.assertEqual(browser.post(self.url, {"text": "مرحبا"}).status_code, 403)
+        self.assertEqual(
+            browser.post(self.url, {"text": "مرحبا", "language": "ar"}).status_code, 403
+        )
         self.voice.synthesize_wav.assert_not_called()
 
     def test_bounded_plain_text(self):
         for text in ["", "؟!!!", "\x00", "ك" * (speech.MAX_PHRASE + 1)]:
             self.assertEqual(
-                self.client.post(self.url, {"text": text}).status_code, 400
+                self.client.post(
+                    self.url, {"text": text, "language": "ar"}
+                ).status_code,
+                400,
             )
         self.voice.synthesize_wav.assert_not_called()
 
@@ -39,7 +47,7 @@ class SpeechTests(TestCase):
             wav.writeframes(bytes(2048))
 
         self.voice.synthesize_wav.side_effect = render
-        result = self.client.post(self.url, {"text": "أنا **نَسَق**"})
+        result = self.client.post(self.url, {"text": "أنا **نَسَق**", "language": "ar"})
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result["Content-Type"], "audio/wav")
         self.assertIn("no-store", result["Cache-Control"])
@@ -49,7 +57,7 @@ class SpeechTests(TestCase):
 
     def test_unavailable_voice_is_recoverable(self):
         self.voice.synthesize_wav.side_effect = RuntimeError("private data")
-        result = self.client.post(self.url, {"text": "صباح الخير"})
+        result = self.client.post(self.url, {"text": "صباح الخير", "language": "ar"})
         self.assertEqual(result.status_code, 503)
         self.assertEqual(result.json(), {"error": "voice"})
         self.assertFalse(speech._lock.locked())

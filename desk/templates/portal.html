@@ -20,12 +20,16 @@
     <span><strong>اقتراح الملاحظات</strong><small>{% if suggester.primary %}<bdi>{{ suggester.primary.title }}</bdi>{% else %}لم تختر موديلًا بعد{% endif %}</small></span>
     {% if not suggester.enabled %}<span class="tag">معطّل</span>{% elif not suggester_usable %}<span class="tag failed">الموديل معطّل</span>{% elif suggester.error %}<span class="tag failed">فشل آخر فحص</span>{% else %}<span class="tag accepted">يعمل</span>{% endif %}
   </a>
+  <a class="row line" href="{% url 'voice' %}">
+    <span><strong>الصوت</strong><small>{% for use in spoken %}{{ use.label }}: {% if use.row.entry %}<bdi>{{ use.row.entry.title }}</bdi>{% else %}محلي{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</small></span>
+    {% for use in spoken %}{% if use.row.entry and not use.on %}<span class="tag failed">صوت {{ use.label }} معطّل</span>{% endif %}{% endfor %}
+  </a>
   {% if not can_choose %}<p>لتختار موديلًا، فعّل بروفايدر وموديلًا واحدًا على الأقل.</p>{% endif %}
 </section>
 <section class="panel providers">
   {% for row in rows %}
   <a class="row line" href="{% url 'provider' row.pk %}">
-    <span><strong><bdi>{{ row }}</bdi></strong><small>{{ row.get_kind_display }} · موديلات مفعّلة: {{ row.active_models }}{% if not row.is_subscription %} · صرف الشهر: <bdi>${{ row.spent|usd }}</bdi> من <bdi>${{ row.monthly_limit|usd }}</bdi>{% endif %}</small></span>
+    <span><strong><bdi>{{ row }}</bdi></strong><small>{{ row.get_kind_display }} · {% if row.is_speech %}أصوات{% else %}موديلات{% endif %} مفعّلة: {{ row.active_models }}{% if not row.is_subscription %} · صرف الشهر: <bdi>${{ row.spent|usd }}</bdi> من <bdi>${{ row.monthly_limit|usd }}</bdi>{% endif %}</small></span>
     <span>
       {% if row.capped %}<span class="tag failed">وصل إلى حد الصرف</span>{% elif row.near_cap %}<span class="tag review">اقترب من حد الصرف</span>{% endif %}
       {% if row.uncapped %}<span class="tag review">موديل دون سعر</span>{% endif %}
@@ -34,7 +38,7 @@
     </span>
   </a>
   {% empty %}
-  <div class="empty"><h2>لا يوجد بروفايدر بعد</h2><p>أضف Anthropic أو أي خدمة متوافقة مع OpenAI.</p><a class="button" href="{% url 'provider-new' %}">إضافة أول بروفايدر</a></div>
+  <div class="empty"><h2>لا يوجد بروفايدر بعد</h2><p>أضف Anthropic أو أي خدمة متوافقة مع OpenAI، أو Azure للصوت.</p><a class="button" href="{% url 'provider-new' %}">إضافة أول بروفايدر</a></div>
   {% endfor %}
 </section>
 {% endblock %}

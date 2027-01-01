@@ -18,7 +18,19 @@ Use the last command privately if you need the original password. Open [the stud
 4. The studio starts in **عربي** and remembers the language you choose. Click **Test voice** below the microphone to hear a sample without sending a message, using the microphone or creating a chat entry. The first Arabic playback loads the voice on the CPU. Choose **EN** for English input and speech through an installed [local browser voice](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesisVoice/localService). **Listen** replays an existing reply. Without WebGL the studio shows a still portrait.
 5. Use **Workspace** for the Arabic project and review screens. The project menu switches the studio history.
 
-### Arabic voice
+### Voices
+
+Replies are read by the voices on this device until you choose others at `/admin/voice/`. The first supported provider is [Azure Speech](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts), which has Egyptian voices such as `ar-EG-SalmaNeural` and `ar-EG-ShakirNeural`.
+
+1. Create a Speech resource in Azure and copy its key and region.
+2. At `/admin/`, add **Azure Speech** with them, fetch the list, add a voice, enter its price per million characters and enable both.
+3. At `/admin/voice/`, choose a voice for each language, listen and save.
+
+- The provider receives the text of each reply that it reads, one sentence at a time. Nasaq stores no audio.
+- The server checks the stored reply first. Replies written with notes, and replies that show project data, go to the provider only if you allow it in its settings. Replies of a local model never do.
+- The local voice takes over for those replies, when the provider fails, and at the monthly spending limit. After a failure the provider is tried again a minute later.
+
+### Local Arabic voice
 
 The web container runs [Piper](https://github.com/OHF-Voice/piper1-gpl) with the [Kareem medium voice](https://huggingface.co/rhasspy/piper-voices/blob/b35e8d70c72a6e090b48d2886a80bce91d8a9593/ar/ar_JO/kareem/medium/MODEL_CARD). It uses a Jordanian Arabic voice even when a reply is written in Egyptian Arabic. Vowel sounds, dialect and English terms may be imperfect. No Arabic OS language pack or speech API key is required. The signed-in browser requests short phrases from the same local server and plays uncached WAV audio. The avatar estimates mouth movement using playback time and volume. **Stop**, **Mute** or hiding the tab cancels playback.
 

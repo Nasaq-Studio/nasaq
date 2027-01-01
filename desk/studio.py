@@ -14,6 +14,7 @@ from . import (
     services,
     speech,
     team,
+    voices,
 )
 from .models import Project, Purpose
 
@@ -85,6 +86,8 @@ def room(request):
             "voice": {
                 "name": {"en": persona.name_en, "ar": persona.name_ar},
                 "greeting": {"en": persona.greeting_en, "ar": persona.greeting_ar},
+                "lines": voices.lines(),
+                "titles": voices.titles(),
             },
             "orchestrated": team.orchestrator().enabled,
         },
@@ -96,6 +99,7 @@ def room(request):
 def status(request, pk):
     data = conversation.activity(get_object_or_404(Project, pk=pk))
     data["defaults"] = defaults()
+    data["voices"] = voices.titles()
     return JsonResponse(data)
 
 
@@ -155,13 +159,24 @@ def send(request, pk):
 @require_POST
 @never_cache
 def speak(request):
+    """Read one phrase. `turn` is the reply that holds it, if there is one."""
+    language = request.POST.get("language", "")
+    turn = request.POST.get("turn", "")
+    if language not in ("ar", "en") or not (turn == "" or turn.isdecimal()):
+        return JsonResponse({"error": "invalid"}, status=400)
     try:
-        audio = speech.synthesize(request.POST.get("text", ""))
+        spoken = voices.say(
+            request.POST.get("text", ""), language, int(turn) if turn else None
+        )
     except speech.SpeechError as exc:
         return JsonResponse(
             {"error": str(exc)}, status=400 if str(exc) == "invalid" else 503
         )
-    return HttpResponse(audio, content_type="audio/wav")
+    if spoken.audio is None:
+        return JsonResponse({"error": "browser", "source": spoken.source}, status=409)
+    return HttpResponse(
+        spoken.audio, content_type="audio/wav", headers={"X-Voice": spoken.source}
+    )
 
 
 @require_POST
