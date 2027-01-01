@@ -1,0 +1,10 @@
+{{ form.non_field_errors }}
+{% for field in form %}
+  {% if field.is_hidden %}{{ field }}
+  {% else %}
+    {% if field.widget_type == "checkbox" %}<div class="check">{{ field }}<label for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+    {% else %}{{ field.label_tag }}{{ field }}{% endif %}
+    {% if field.help_text %}<small id="{{ field.auto_id }}_helptext">{{ field.help_text }}</small>{% endif %}
+    {{ field.errors }}
+  {% endif %}
+{% endfor %}

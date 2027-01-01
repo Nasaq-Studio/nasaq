@@ -301,7 +301,7 @@ class SubscriptionAdapter:
         prompt = last["content"]
         if earlier:
             # The programs take one text, so earlier turns become a quoted transcript.
-            speakers = {"user": "User", "assistant": "Nasaq"}
+            speakers = {"user": "User", "assistant": "Assistant"}
             lines = [f"{speakers[turn['role']]}: {turn['content']}" for turn in earlier]
             prompt = (
                 "Conversation so far:\n"

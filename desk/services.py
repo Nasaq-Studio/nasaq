@@ -74,11 +74,12 @@ def set_paused(paused, actor):
 
 
 def record_draft(brief, project, body, facts, *, actor=None):
+    persona = identity.current()
     draft = Draft.objects.create(
         brief=brief,
         memory_version=project.memory_version,
-        identity_version=identity.VERSION,
-        disclosure=identity.DISCLOSURE,
+        identity_version=persona.version,
+        disclosure=persona.disclosure,
         body=body,
     )
     draft.evidence.set(facts)
@@ -188,9 +189,10 @@ def worker_online():
 
 
 def is_stale(draft, project):
+    """A new name changes the disclosure. A new style does not invalidate a draft."""
     return (
         draft.memory_version != project.memory_version
-        or draft.identity_version != identity.VERSION
+        or draft.disclosure != identity.current().disclosure
     )
 
 

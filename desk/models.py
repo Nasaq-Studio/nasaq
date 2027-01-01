@@ -387,6 +387,37 @@ class Call(models.Model):
         indexes = [models.Index(fields=["model", "created_at"])]
 
 
+class Persona(models.Model):
+    """One published version of who the digital human is. Rows are never edited."""
+
+    name_ar = models.CharField(max_length=40)
+    name_en = models.CharField(max_length=40)
+    specialty = models.CharField(max_length=300)
+    style = models.TextField(max_length=600)
+    guidance = models.TextField(max_length=1500, blank=True)
+    greeting_ar = models.CharField(max_length=300)
+    greeting_en = models.CharField(max_length=300)
+    published_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+
+    def __str__(self):
+        return self.name_ar
+
+    @property
+    def version(self):
+        return f"persona-{self.pk or 0}"
+
+    @property
+    def disclosure(self):
+        """Written here, so that no persona can remove it."""
+        return f"أنا {self.name_ar}، نظام ذكاء اصطناعي يعمل بإشراف بشري."
+
+
 class Event(models.Model):
     class Kind(models.TextChoices):
         CREATED = "created", "إضافة مشروع"
@@ -416,6 +447,7 @@ class Event(models.Model):
         CONTINUED = "continued", "استكمال عمل الفريق"
         CANCELLED = "cancelled", "إلغاء عمل الفريق"
         ORCHESTRATOR_CHANGED = "orchestrator_changed", "تعديل الـ Orchestrator"
+        PERSONA_PUBLISHED = "persona_published", "نشر شخصية"
 
     kind = models.CharField(max_length=20, choices=Kind)
     actor = models.ForeignKey(

@@ -4,7 +4,7 @@ import re
 
 from django.db import transaction
 
-from . import commands, delegation, inference, services
+from . import commands, delegation, identity, inference, services
 from .models import Brief, Project, Run, Runtime, Step, Turn
 
 
@@ -102,11 +102,13 @@ def reply(project, request_id, prompt, language, actor, *, entry=None):
     if previous:
         return previous
     arabic = language == "ar"
-    note = commands.note_in(prompt)
-    draft = commands.is_draft(prompt)
+    persona = identity.current()
+    names = (persona.name_ar, persona.name_en)
+    note = commands.note_in(prompt, names)
+    draft = commands.is_draft(prompt, names)
     written = plan = None
     brief = None
-    if commands.is_status(prompt):
+    if commands.is_status(prompt, names):
         kind = "status"
         answer = status_text(project, arabic)
     elif note is not None:

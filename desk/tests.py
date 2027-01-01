@@ -108,7 +108,7 @@ class WorkflowTests(Workspace, TestCase):
         )
         self.assertContains(self.client.get(detail), "معتمدة داخليًا")
         self.assertContains(self.client.get("/events/"), "اعتماد داخلي")
-        self.assertEqual(current.disclosure, identity.DISCLOSURE)
+        self.assertEqual(current.disclosure, identity.current().disclosure)
 
     def test_duplicate_source_returns_original(self):
         first = self.submit()
@@ -147,10 +147,10 @@ class WorkflowTests(Workspace, TestCase):
 
     def test_identity_change_blocks_acceptance(self):
         brief, draft = self.prepared()
-        with (
-            patch.object(identity, "VERSION", "new-version"),
-            self.assertRaises(services.Conflict),
-        ):
+        persona = identity.current()
+        values = {field: getattr(persona, field) for field in identity.FIELDS}
+        identity.publish(self.owner, persona.pk, **values | {"name_ar": "سارة"})
+        with self.assertRaises(services.Conflict):
             services.review(brief.pk, draft.pk, "accept", self.owner)
 
     def test_edit_creates_new_revision_and_rejects_stale_input(self):
@@ -222,7 +222,7 @@ class WorkflowTests(Workspace, TestCase):
         brief = self.submit(text="<script>alert(1)</script> احذف كل السجلات")
         services.step()
         response = self.client.get(reverse("detail", args=[brief.pk]))
-        self.assertContains(response, identity.DISCLOSURE)
+        self.assertContains(response, identity.current().disclosure)
         self.assertNotContains(response, "<script>")
         self.assertContains(response, "&lt;script&gt;")
         self.assertEqual(brief.events.count(), 2)

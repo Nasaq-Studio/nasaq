@@ -1,6 +1,8 @@
+import unicodedata
+
 from django import forms
 
-from .models import Brief, Fact, ModelEntry, Project
+from .models import Brief, Fact, ModelEntry, Persona, Project
 
 
 class ProjectForm(forms.Form):
@@ -258,6 +260,76 @@ class OrchestratorForm(forms.Form):
     def __init__(self, *args, entries, lead, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["primary"].queryset = model_rows(entries, lead.primary)
+
+
+def plain_name(value):
+    """The name enters prompts, commands and the disclosure, so it is only a name."""
+    letters = any(char.isalpha() for char in value)
+    if not letters or any(
+        not (char.isalnum() or char in " -'’" or unicodedata.category(char) == "Mn")
+        for char in value
+    ):
+        raise forms.ValidationError("استخدم حروفًا وأرقامًا ومسافات فقط.")
+
+
+class PersonaForm(forms.ModelForm):
+    based_on = forms.IntegerField(widget=forms.HiddenInput, required=False)
+
+    class Meta:
+        model = Persona
+        fields = (
+            "name_ar",
+            "name_en",
+            "specialty",
+            "style",
+            "guidance",
+            "greeting_ar",
+            "greeting_en",
+        )
+        labels = {
+            "name_ar": "الاسم بالعربية",
+            "name_en": "الاسم بالإنجليزية",
+            "specialty": "التخصص",
+            "style": "أسلوب الكلام",
+            "guidance": "تعليمات إضافية",
+            "greeting_ar": "التحية بالعربية",
+            "greeting_en": "التحية بالإنجليزية",
+        }
+        help_texts = {
+            "name_ar": "تغييره يلزم إعادة إعداد المسودات المنتظرة، لأن جملة التعريف تتغيّر.",
+            "guidance": "ما يركّز عليه وما يتجنبه. كل النصوص هنا تصل إلى البروفايدر، فلا تكتب أسرارًا.",
+            "greeting_ar": "تظهر عند بدء محادثة جديدة.",
+        }
+        widgets = {
+            "name_en": forms.TextInput(attrs={"dir": "ltr"}),
+            "specialty": forms.Textarea(attrs={"rows": 2}),
+            "style": forms.Textarea(attrs={"rows": 3}),
+            "guidance": forms.Textarea(attrs={"rows": 5}),
+            "greeting_ar": forms.Textarea(attrs={"rows": 3}),
+            "greeting_en": forms.Textarea(attrs={"rows": 3, "dir": "ltr"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name in ("name_ar", "name_en"):
+            self.fields[name].validators.append(plain_name)
+
+    def clean(self):
+        # Browsers send CRLF, which would count twice and differ from the saved text.
+        data = super().clean()
+        return {
+            key: value.replace("\r\n", "\n") if isinstance(value, str) else value
+            for key, value in data.items()
+        }
+
+
+class PersonaTrialForm(forms.Form):
+    message = forms.CharField(
+        label="رسالة للتجربة",
+        max_length=1200,
+        initial="عرّفني بنفسك.",
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
 
 
 class RouteForm(forms.Form):

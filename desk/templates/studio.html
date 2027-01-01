@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Nasaq · Conversation</title>
+  <title>{{ persona.name_en }} · Conversation</title>
   <link rel="icon" href="{% static 'nasaq.svg' %}">
   <link rel="stylesheet" href="{% static 'studio.css' %}">
   <script defer src="{% static 'room.js' %}"></script>
@@ -26,7 +26,7 @@
     </form>
   </header>
   <main>
-    <section id="stage" aria-label="Nasaq · 3D AI character"
+    <section id="stage" aria-label="{{ persona.name_en }} · 3D AI character"
       data-model="{% static 'avatar/nasaq.fbx' %}" data-face="{% static 'avatar/head_color.tga' %}"
       data-hair="{% static 'avatar/opacity_color.tga' %}" data-normal="{% static 'avatar/head_normal.tga' %}"
       data-body="{% static 'avatar/body_color.tga' %}">
@@ -41,7 +41,7 @@
         <button id="expand" title="Toggle focus view" aria-label="Toggle focus view" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5m0 6v5h-5M8 20H3v-5"/></svg></button>
       </div>
       <div class="overlay">
-        <div class="identity"><span class="orb"></span><strong>Nasaq</strong> <span>AI digital human</span></div>
+        <div class="identity"><span class="orb"></span><strong>{{ persona.name_en }}</strong> <span>AI digital human</span></div>
         <p id="caption" dir="auto">I’m here. What would you like to work on?</p>
         <div class="controls">
           <button id="sound" title="Mute spoken responses" aria-label="Mute spoken responses" aria-pressed="true">
@@ -49,7 +49,7 @@
           </button>
           <button id="talk">
             <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
-            <span>Talk to Nasaq</span>
+            <span>Talk to {{ persona.name_en }}</span>
           </button>
           <button id="stop" disabled title="Stop speaking or discard recording" aria-label="Stop speaking or discard recording"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
         </div>
@@ -101,7 +101,7 @@
         </div>
         <form id="messageForm">
           {% csrf_token %}
-          <textarea id="message" dir="auto" rows="2" placeholder="Say something to Nasaq…" maxlength="1200" aria-label="Message Nasaq" required></textarea>
+          <textarea id="message" dir="auto" rows="2" placeholder="Say something to {{ persona.name_en }}…" maxlength="1200" aria-label="Message {{ persona.name_en }}" required></textarea>
           <button id="send" type="submit" aria-label="Send message" title="Send message"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
         </form>
         <small id="hint">Enter to send · Shift + Enter for a new line</small>
@@ -111,6 +111,7 @@
   </main>
   {{ history|json_script:"history" }}
   {{ models|json_script:"models" }}
+  {{ voice|json_script:"persona" }}
   {{ defaults|json_script:"defaults" }}
 </body>
 </html>
