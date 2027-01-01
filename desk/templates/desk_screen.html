@@ -1,4 +1,5 @@
 {% load usd %}
+{% if state != "active" and state != "setup" %}{% include "desk_notice.html" %}{% endif %}
 {% if state == "setup" %}
 <ol class="setup">
   <li class="{% if has_models %}ok{% endif %}"><div><h2>موديل يفكّر بيه</h2><p>{% if has_models %}جاهز.{% else %}ضيف اشتراك أو مفتاح، واختبر موديل وفعّله.{% endif %}</p></div>{% if has_models %}<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>{% else %}<a class="primary" href="{% url 'portal' %}">ضيف موديل</a>{% endif %}</li>

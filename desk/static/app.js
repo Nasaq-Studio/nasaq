@@ -117,7 +117,8 @@ $('workPane').onclick = (event) => {
   const shown = button.closest('[data-mission]')?.dataset;
   const about = { mission: shown?.mission ?? now.mission, move: shown?.move ?? now.move };
   const always = button.dataset.act === 'approve' && $('head').querySelector('[data-always]')?.checked;
-  if (button.dataset.act) act(button.dataset.act, always ? { always: 1 } : {}, about);
+  const extra = button.dataset.text ? { text: button.dataset.text } : always ? { always: 1 } : {};
+  if (button.dataset.act) act(button.dataset.act, extra, about);
   if ('sure' in button.dataset) {
     cancelling = about;
     $('sure').showModal();
@@ -245,6 +246,10 @@ function show(data, turn) {
   if (before.state !== data.state || before.move !== data.move || before.last !== data.last) {
     $('spoken').textContent = said;
     alertOwner(said);
+  }
+  if (data.notice > (before.notice || 0) && data.notice_text) {
+    $('spoken').textContent = data.notice_text;
+    alertOwner(data.notice_text);
   }
   $('drafts').hidden = !data.drafts;
   $('drafts').textContent = data.drafts;

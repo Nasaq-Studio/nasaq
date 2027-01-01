@@ -10,9 +10,9 @@
 {% elif state == "ask" %}
 <p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>محتاج إجابتك</p><h1 class="asked" dir="auto">{{ waiting.detail.question|linebreaksbr }}</h1>
 {% elif state == "active" %}
-<p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>{% if paused %}واقف مؤقتًا{% else %}شغّال دلوقتي{% endif %}</p><h1 class="goal" dir="auto" title="{{ mission.goal }}">{{ mission.goal }}</h1>
+<p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>{% if paused %}واقف مؤقتًا{% else %}شغّال دلوقتي{% endif %}</p><h1 class="goal" dir="auto" title="{{ mission.goal }}">{% firstof noticed.text mission.goal %}</h1>
 {% elif state == "done" %}
-<p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>خلص</p><h1>خلصت المهمة</h1><p class="goal" dir="auto">{{ mission.goal }}</p>
+<p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>خلص</p><h1>خلصت المهمة</h1><p class="goal" dir="auto">{% firstof noticed.text mission.goal %}</p>
 <div class="actions"><button class="primary" data-new><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>مهمة جديدة</button><a class="outline" href="{% url 'mission' mission.pk %}"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>كل خطواته</a></div>
 {% elif state == "failed" %}
 <div data-mission="{{ mission.pk }}"><p class="status bad"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>وقف</p><h1>محتاج مساعدتك</h1><p class="why">{{ stopped }}</p>

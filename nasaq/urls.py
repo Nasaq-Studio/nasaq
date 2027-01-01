@@ -30,6 +30,7 @@ urlpatterns = [
     path("work/queue/", work.queue, name="queue"),
     path("work/queue/<int:pk>/remove/", work.unqueue, name="queue-remove"),
     path("work/routines/", work.schedule, name="routines"),
+    path("work/watching/", work.watch, name="watching"),
     path("work/permits/", work.allowed, name="permits"),
     path("work/file/<int:pk>/", work.file, name="mission-file"),
     path("work/lessons/", work.lessons, name="lessons"),

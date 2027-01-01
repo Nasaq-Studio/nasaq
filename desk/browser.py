@@ -9,7 +9,7 @@ from nasaq.secrets import secret
 
 CODES = frozenset(
     "no_session site_down site_login changed no_element not_filled not_clicked "
-    "form_incomplete unsure invalid_request bad_file".split()
+    "form_incomplete unsure invalid_request bad_file gone".split()
 )
 
 

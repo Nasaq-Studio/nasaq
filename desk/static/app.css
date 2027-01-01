@@ -122,6 +122,12 @@ kbd{font:500 12px/22px Alexandria,sans-serif;padding:0 6px;border:1px solid var(
 .examples button{font-size:13px;padding:0 18px;border-radius:30px;border:1px solid var(--line);color:#d6d3cc;background:#ffffff04}
 .examples button:hover{border-color:#bca57d70;background:#29261e;transform:translateY(-2px)}
 .examples .icon{width:17px;color:#cfb88f}
+.noticed{display:flex;align-items:center;gap:14px;text-align:start;margin:18px auto;max-width:740px;padding:14px 18px;border:1px solid #bca57d70;border-radius:16px;background:#1b1a16}
+.noticed>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.noticed p{font-size:15px;line-height:1.7;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.noticed a{font-size:13px;color:var(--gold)}
+.noticed .icon{flex:none;color:var(--gold)}
+.noticed .outline{flex:none;padding:0 18px}
 .foot{display:flex;justify-content:center;align-items:center;gap:clamp(14px,3vw,40px);margin-top:clamp(20px,4svh,48px);color:#a8a69f;font-size:12px;flex-wrap:wrap}
 .foot .status{font-size:12px}
 .foot a{text-decoration:none}

@@ -409,6 +409,7 @@ class Lesson(models.Model):
     """What the owner taught while the browser was in use. Sent with every mission."""
 
     body = models.CharField(max_length=500)
+    watching = models.BooleanField(default=False)  # About what to notice, not the work.
     active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -471,7 +472,13 @@ class Mission(models.Model):
 
     OPEN = (State.ACTIVE, State.WAITING)
 
+    class Origin(models.TextChoices):
+        OWNER = "owner", "منك"
+        EXPLORE = "explore", "استكشاف"
+        WATCH = "watch", "من المتابعة"
+
     goal = models.TextField(max_length=1000)
+    origin = models.CharField(max_length=10, choices=Origin, default=Origin.OWNER)
     routine = models.ForeignKey(
         Routine, null=True, on_delete=models.PROTECT, related_name="missions"
     )
@@ -507,6 +514,7 @@ class Move(models.Model):
         WRITE = "write", "تجهيز ملف"
         ATTACH = "attach", "إرفاق ملف"
         BACK = "back", "رجوع"
+        WATCH = "watch", "متابعة صفحة"
         ASK = "ask", "سؤال لك"
         FINISH = "finish", "إنهاء"
         TOLD = "told", "توجيه منك"
@@ -536,6 +544,85 @@ class Move(models.Model):
 
     class Meta:
         ordering = ["pk"]
+
+
+class Watcher(models.Model):
+    """How he keeps an eye on the site, and how the last look went."""
+
+    EVERY = [(1, "كل دقيقة"), (5, "كل 5 دقايق"), (15, "كل ربع ساعة"), (60, "كل ساعة")]
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    enabled = models.BooleanField(default=False)
+    every = models.PositiveSmallIntegerField(choices=EVERY, default=1)  # Minutes.
+    # Judges what changed. The model of the browser when empty.
+    primary = models.ForeignKey(
+        ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    next_at = models.DateTimeField(null=True)
+    checked_at = models.DateTimeField(null=True)
+    error = models.CharField(max_length=20, blank=True)
+    fails = models.PositiveSmallIntegerField(default=0)  # In a row.
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(id=1), name="single_watcher")]
+
+
+class Watch(models.Model):
+    """One page that he looks at again and again."""
+
+    class State(models.TextChoices):
+        SUGGESTED = "suggested", "مقترحة"
+        ACTIVE = "active", "بيتابعها"
+        ENDED = "ended", "انتهت"
+
+    name = models.CharField(max_length=100)
+    address = models.CharField(max_length=300)  # Within the site.
+    until = models.CharField(max_length=200, blank=True)  # When he may stop by himself.
+    mission = models.ForeignKey(  # The one in which he chose it. None for the owner's.
+        Mission, null=True, on_delete=models.SET_NULL, related_name="watches"
+    )
+    state = models.CharField(max_length=10, choices=State, default=State.ACTIVE)
+    # Fingerprints of the lines, never their text. None before the first look.
+    seen = models.JSONField(null=True)
+    noise = models.JSONField(default=list)  # Lines that change by themselves.
+    checked_at = models.DateTimeField(null=True)
+    changed_at = models.DateTimeField(null=True)
+    error = models.CharField(max_length=20, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["address"],
+                condition=~Q(state="ended"),
+                name="one_watch_for_a_page",
+            )
+        ]
+
+
+class Notice(models.Model):
+    """What he noticed, and what he decided about it."""
+
+    class Kind(models.TextChoices):
+        IGNORED = "ignored", "اتجاهله"
+        TOLD = "told", "بلّغك بيه"
+        ACTED = "acted", "بدأ فيه"
+        PROBLEM = "problem", "مشكلة"
+
+    FOR_OWNER = (Kind.TOLD, Kind.PROBLEM)
+
+    kind = models.CharField(max_length=10, choices=Kind)
+    text = models.CharField(max_length=300)
+    pages = models.CharField(max_length=300, blank=True)
+    mission = models.ForeignKey(
+        Mission, null=True, on_delete=models.SET_NULL, related_name="notices"
+    )
+    read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
 
 
 class File(models.Model):
@@ -584,6 +671,7 @@ class Call(models.Model):
         ("suggest", "اقتراح الملاحظات"),
         ("speak", "نطق الردود"),
         ("browse", "استخدام المتصفح"),
+        ("watch", "متابعة الموقع"),
         ("look", "رسم الشكل"),
     ]
 
@@ -774,6 +862,7 @@ class Event(models.Model):
         PERMIT_REMOVED = "permit_removed", "إلغاء الإرسال دون سؤال"
         ROUTINE_ADDED = "routine_added", "إضافة موعد"
         ROUTINE_REMOVED = "routine_removed", "إلغاء موعد"
+        WATCH_CHANGED = "watch_changed", "تعديل المتابعة"
         LOOK_ASKED = "look_asked", "طلب شكل من صورة"
         LOOK_WORN = "look_worn", "تغيير الشكل"
         LOOK_REMOVED = "look_removed", "حذف شكل وصورته"

@@ -5,6 +5,7 @@
 <a href="{% url 'work' %}">→ المهام والدروس</a>
 <div class="line"><h1>مهمة</h1><span class="tag {% if mission.state == 'done' %}accepted{% elif mission.state == 'waiting' %}review{% elif mission.state == 'failed' %}failed{% endif %}">{{ mission.get_state_display }}</span></div>
 <p dir="auto">{{ mission.goal }}</p>
+{% for item in mission.notices.all %}<p dir="auto">اللي لاحظه: {{ item.text }}</p>{% endfor %}
 {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
 {% if mission.summary %}<section class="panel"><h2>النتيجة</h2><div dir="auto">{{ mission.summary|linebreaks }}</div></section>{% endif %}
 {% if mission.state == "queued" %}<form method="post" action="{% url 'queue-remove' mission.pk %}">{% csrf_token %}<button class="secondary">شيلها من الدور</button></form>{% endif %}

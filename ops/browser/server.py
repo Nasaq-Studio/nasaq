@@ -3,6 +3,9 @@
 Chromium resolves a single name, so no other address can be reached, by any port or
 redirect. A request that changes data is dropped unless the owner approved that exact
 form. Only the worker has the token, and the password is never given to a model.
+
+A second session, number 0, only reads the pages that are watched. It is separate, so a
+form that waits for the owner stays as it is.
 """
 
 import base64
@@ -15,6 +18,7 @@ import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, sync_playwright
 
@@ -25,6 +29,7 @@ MAX_REQUEST = 4_000_000  # Files to attach come this way.
 MAX_FILE = 2_000_000
 MAX_TEXT = 30_000
 WAIT = 10_000
+WATCHING = 0  # The session that reads watched pages. Missions count from 1.
 READ = (Path(__file__).parent / "page.js").read_text(encoding="utf-8")
 # What a click would send, without hidden fields such as the form token.
 FORM = """async (button) => {
@@ -78,7 +83,7 @@ class Browser:
     def __init__(self, playwright):
         self.playwright = playwright
         self.chromium = self.page = None
-        self.mission = None
+        self.mission = self.account = None
         self.view = 0
         self.writing = None  # The only address that may receive data now.
         self.downloads = []
@@ -125,7 +130,7 @@ class Browser:
             self.writing = None
         if "/login/" in self.page.url:
             raise Failure("site_login")
-        self.mission = mission
+        self.mission, self.account = mission, username
         return {}
 
     def stop(self):
@@ -161,6 +166,25 @@ class Browser:
             "text": text[:MAX_TEXT],
             "image": base64.b64encode(image).decode(),
         }
+
+    def read(self, path, account):
+        """Open one page of the site and return its text. Used by the watching session."""
+        if account != self.account:
+            raise Failure("no_session")  # The owner changed it in the settings.
+        if not path.startswith("/"):
+            raise Failure("invalid_request")
+        try:
+            response = self.page.goto(SITE + path)
+            if urlsplit(self.page.url).path == "/login/":
+                raise Failure("no_session")
+            missing = response.status in (403, 404, 410)
+            if missing or self.page.url != SITE + path.split("#")[0]:
+                raise Failure("gone")
+            if response.status >= 400:
+                raise Failure("site_down")  # It may pass, such as too many visits.
+            return {"text": self.page.evaluate(READ)[:MAX_TEXT]}
+        except Error:
+            raise Failure("site_down") from None
 
     def _find(self, number):
         if type(number) is not int:
@@ -281,6 +305,8 @@ def perform(browser, path, data):
     browser.check(mission)
     if path == "/look":
         return browser.look()
+    if path == "/read":
+        return browser.read(str(data["path"]), str(data["account"]))
     if path == "/fill":
         return browser.fill(data["view"], data["fields"])
     if path == "/attach":
@@ -310,13 +336,15 @@ class Handler(BaseHTTPRequestHandler):
         given = self.headers.get("Authorization", "").encode()
         if not hmac.compare_digest(given, f"Bearer {self.server.token}".encode()):
             return self.answer(401, {"error": "denied"})
+        browser = self.server.browser
         try:
             size = int(self.headers.get("Content-Length", ""))
             if not 0 < size <= MAX_REQUEST:
                 raise ValueError
-            data = perform(
-                self.server.browser, self.path, json.loads(self.rfile.read(size))
-            )
+            data = json.loads(self.rfile.read(size))
+            if data.get("mission") == WATCHING:
+                browser = self.server.watcher
+            data = perform(browser, self.path, data)
             code = "ok"
         except Failure as exc:
             code = str(exc)
@@ -326,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
             data = {"error": code}
         except Error as exc:
             code = type(exc).__name__  # Its text could contain the page.
-            self.server.browser.stop()
+            browser.stop()
             data = {"error": "no_session"}
         log.info("%s %s", self.path[:20], code)
         self.answer(200, data)
@@ -343,7 +371,7 @@ def main():
         server.token = Path("/run/secrets/browser_token").read_text("ascii").strip()
         if len(server.token) < 20:
             raise SystemExit("Invalid browser token.")
-        server.browser = Browser(playwright)
+        server.browser, server.watcher = Browser(playwright), Browser(playwright)
         log.info("Ready")
         server.serve_forever()
 
