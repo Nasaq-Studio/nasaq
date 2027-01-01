@@ -670,7 +670,7 @@ def _wait(row, source, code):
     """Leave one source for a while, and tell the owner once if it does not pass."""
     fails = source.fails + 1
     minutes = min(row.every * fails, LONGEST_WAIT)
-    at_once = code in ("site_login", "site_code", "mail_login", "vault")
+    at_once = code in ("site_login", "site_code", "site_captcha", "mail_login", "vault")
     if at_once:
         minutes = LONGEST_WAIT  # Many wrong sign-ins could lock the account.
     if at_once and source.error != code or not at_once and fails == 5:

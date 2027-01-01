@@ -569,6 +569,7 @@ class Move(models.Model):
         BACK = "back", "رجوع"
         WATCH = "watch", "متابعة صفحة"
         ASK = "ask", "سؤال لك"
+        CODE = "code", "كود الدخول"
         FINISH = "finish", "إنهاء"
         TOLD = "told", "توجيه منك"
         CONFUSED = "confused", "رد غير مفهوم"

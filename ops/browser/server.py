@@ -22,7 +22,7 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import Error, sync_playwright
 
@@ -88,15 +88,80 @@ NAMES = (  # The surest first.
 )
 CODE = (
     "input[autocomplete=one-time-code]:visible, input[name*=otp i]:visible, "
-    "input[name*=code i]:visible, input[name*=verif i]:visible"
+    "input[name*=verif i]:visible, input[name*=code i]:not([name*=zip i], "
+    "[name*=post i], [name*=promo i], [name*=coupon i], [name*=country i]):visible"
 )
 CAPTCHA = "iframe[src*=captcha i], iframe[src*='challenges.cloudflare' i]"
 SIGN_IN = re.compile(r"log-?in|sign-?in|auth", re.I)  # In an address.
+SECRET = re.compile(  # Names of values that are not for a model.
+    r"csrf|xsrf|passw|secret|nonce|(^|[._])(access|auth|id|refresh)?_?token$", re.I
+)
+STEP = {"operationName", "action", "method", "op", "type"}  # They say what it does.
+QUERY = re.compile(r"\s*(query\b[^{]*|fragment\b[^{]*)?\{", re.I)
+WRITES = re.compile(r"\b(mutation|subscription)\b", re.I)
+MAX_FIELDS = 100
+MAX_SENT = 20_000  # Characters that a script sends and the owner can still read.
 log = logging.getLogger("browser")
 
 
 class Failure(Exception):
     """The message is a code that the app understands."""
+
+
+def flat(value, name, rows):
+    """Every value of a JSON body with its place, so that nothing in it is unseen."""
+    if len(rows) > MAX_FIELDS:
+        raise Failure("not_allowed")
+    if isinstance(value, dict) and value:
+        for key, item in value.items():
+            flat(item, f"{name}.{key}".strip("."), rows)
+    elif isinstance(value, list) and value:
+        for number, item in enumerate(value, 1):
+            flat(item, f"{name}.{number}".strip("."), rows)
+    else:
+        rows.append([name or "-", value if type(value) is str else json.dumps(value)])
+    return rows
+
+
+def once(pairs):
+    """Refuse a name that is there twice, because only one of them would be shown."""
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError
+    return dict(pairs)
+
+
+def body_of(request):
+    """What a script sends, as names and values. Only text can be shown."""
+    try:
+        raw = request.post_data_buffer or b""
+        if len(raw) > MAX_SENT:
+            raise Failure("not_allowed")
+        text, kind = raw.decode(), request.headers.get("content-type", "")
+        if not text:
+            return []
+        if "json" in kind or text[0] in "{[":
+            return flat(json.loads(text, object_pairs_hook=once), "", [])
+        if "x-www-form-urlencoded" in kind:
+            return [list(row) for row in parse_qsl(text, True, True)]
+    except (ValueError, RecursionError):
+        pass
+    raise Failure("not_allowed")
+
+
+def only_reads(request):
+    """A GraphQL query reads, although it is sent like something that writes."""
+    try:
+        data = json.loads(request.post_data or "")
+        rows = data if isinstance(data, list) else [data]
+        for row in rows:
+            text = row["query"]
+            if row.keys() - {"query", "variables", "operationName", "extensions"}:
+                return False
+            if not QUERY.match(text) or WRITES.search(text):
+                return False
+        return bool(rows)
+    except (ValueError, KeyError, TypeError, AttributeError, Error):
+        return False
 
 
 class Browser:
@@ -112,6 +177,13 @@ class Browser:
         self.submitting = False  # The name and the password are being sent.
         self.blocked = self.outside = False
         self.replied = 0
+        self.sent = False  # Something left while signing in.
+        self.code = ""  # Never shown in a page afterwards.
+        self.code_for = None  # The mission whose sign-in waits for a code, and its key.
+        self.clicking = False
+        self.held = []  # What a script wants to send, until the owner decides.
+        self.seal = ""
+        self.ended = {}  # Requests that got an answer, or never will.
         self.downloads = []
 
     def _guard(self, route):
@@ -124,10 +196,20 @@ class Browser:
         if not known:
             return route.abort()
         if request.method not in ("GET", "HEAD") and not self.submitting:
+            if own and request.method == "POST" and only_reads(request):
+                return route.continue_()
+            if (
+                own
+                and (self.clicking or self.writing)
+                and request.resource_type in ("fetch", "xhr")
+            ):
+                return self.held.append(route)
             if request.url != self.writing:
                 self.blocked = self.blocked or request.resource_type != "ping"
                 return route.abort()
             self.writing = None  # Once.
+        if self.submitting and request.method == "POST":
+            self.sent = True
         return route.continue_()
 
     def _leaves(self, request):
@@ -173,22 +255,122 @@ class Browser:
         self.page = context.new_page()
         self.page.on("download", self.downloads.append)
         self.page.on("response", self._reply)
+        self.page.on("requestfinished", lambda request: self._end(request, True))
+        self.page.on("requestfailed", lambda request: self._end(request, False))
         self._open(login)
         self.signing = True
         try:
             self._sign_in(login, username, password)
-        except Failure:
+        except Failure as exc:
             self.saved.pop(key, None)
+            if str(exc) == "site_code":
+                self.code_for = (mission, key)  # The page stays open for it.
             raise
         except Error:
             self.saved.pop(key, None)
             raise Failure("site_login") from None
         finally:
             self.signing = self.submitting = False
+        return self._signed(mission, key)
+
+    def _signed(self, mission, key):
         if not self.page.url.startswith(self.site + "/"):
             raise Failure("site_login")
-        self.mission, self.key = mission, key
-        self.saved[key] = context.storage_state()
+        self.mission, self.key, self.code_for = mission, key, None
+        self.saved[key] = self.page.context.storage_state()
+        return {}
+
+    def enter(self, mission, code):
+        """Finish a sign-in with the code that the owner gave."""
+        if not self.page or not self.code_for or self.code_for[0] != mission:
+            raise Failure("no_session")
+        key = self.code_for[1]
+        self.signing = self.submitting = True
+        self.replied, self.sent = 0, False
+        try:
+            # Typed, because some sites have one box for each digit.
+            self.page.locator(CODE).first.press_sequentially(code, delay=30)
+            self.page.wait_for_timeout(500)
+            if not self.sent and self.page.locator(CODE).count():
+                self.page.locator(CODE).last.press("Enter")  # Some send it at once.
+            if not self._until(self._code_accepted):
+                raise Failure("site_code")
+            self.code = code
+            if code in self.page.url or code in self.page.content():
+                self._open("/")  # A picture of it would reach the model.
+        except Error:
+            raise Failure("site_code") from None
+        finally:
+            self.signing = self.submitting = False
+        return self._signed(mission, key)
+
+    def _code_accepted(self):
+        if self.page.locator(f"{CODE}, {PASSWORD}").count():
+            waited = self.replied and time.monotonic() - self.replied > 2
+            return False if waited else None
+        return True if self.replied else None
+
+    def _end(self, request, answered):
+        if any(request == route.request for route in self.held):
+            self.ended[request] = answered
+
+    def _drop(self):
+        """The owner did not approve what was held, so it is never sent."""
+        held, self.held, self.seal, self.ended = self.held, [], "", {}
+        for route in held:
+            try:
+                route.abort()
+            except Error:
+                pass  # The page gave up on it.
+
+    def _describe(self, name):
+        """Show what a script wants to send, and where, as if it were a form."""
+        fields, parts, whole, known = [], [], [], True
+        for route in self.held:
+            request = route.request
+            rows = body_of(request)
+            parts_of = urlsplit(request.url)
+            step = " ".join(v for k, v in rows if k in STEP)
+            if any(k.split(".")[-1] == "query" for k, v in rows) and not step:
+                known = False  # A later one could do something else.
+            parts.append(f"{request.method} {parts_of.path} {step}".strip())
+            query = f"?{parts_of.query}" if parts_of.query else ""
+            fields.append([request.method, f"{parts_of.path}{query}"])
+            whole.append([request.method, request.url, request.post_data])
+            fields += [[k, "(hidden)" if SECRET.search(k) else v] for k, v in rows]
+        if sum(len(k) + len(v) for k, v in fields) > MAX_SENT:
+            raise Failure("not_allowed")
+        text = json.dumps([self.page.url, name, whole], ensure_ascii=False)
+        self.seal = hashlib.sha256(text.encode()).hexdigest()
+        first = self.held[0].request.url
+        form = {
+            "button": name,
+            "sends": [first, "script", "; ".join(parts) if known else ""],
+        }
+        form |= {"valid": True, "fields": fields, "files": []}
+        return {"form": form, "seal": self.seal}
+
+    def _release(self, approved):
+        """Send what was held, byte for byte as the owner saw it."""
+        if not hmac.compare_digest(self.seal, str(approved)) or self.ended:
+            self._drop()  # Something else, or the page stopped waiting.
+            raise Failure("changed")
+        held = [route.request for route in self.held]
+        try:
+            for route in self.held:
+                route.continue_()
+            ends = time.monotonic() + WAIT / 1000
+            while len(self.ended) < len(held) and time.monotonic() < ends:
+                self.page.wait_for_timeout(100)
+            fine = [self.ended.get(r) and r.response().status < 400 for r in held]
+            if not all(fine):
+                raise Failure("unsure")
+            self.page.wait_for_load_state()
+            self.page.wait_for_timeout(300)
+        except Error:
+            raise Failure("unsure") from None
+        finally:
+            self.held, self.seal, self.ended = [], "", {}
         return {}
 
     def _reply(self, response):
@@ -239,8 +421,10 @@ class Browser:
         field.fill(password)
         field.press("Enter")
         if not self._until(self._accepted):
-            code = self.page.locator(CODE).count() or self.page.locator(CAPTCHA).count()
-            raise Failure("site_code" if code else "site_login")
+            if self.page.locator(CODE).count():
+                raise Failure("site_code")
+            robot = self.page.locator(CAPTCHA).count()
+            raise Failure("site_captcha" if robot else "site_login")
 
     def _accepted(self):
         if self.page.locator(PASSWORD).count():
@@ -259,7 +443,9 @@ class Browser:
                 self.saved[self.key] = self.page.context.storage_state()
             except Error:
                 pass  # The earlier copy may still hold.
-        self.page = self.mission = self.key = self.account = None
+        self.page = self.mission = self.key = self.account = self.code_for = None
+        self.code = ""
+        self.held, self.seal, self.ended = [], "", {}
         if chromium:
             chromium.close()
         return {}
@@ -275,6 +461,7 @@ class Browser:
             raise Failure("no_session")
 
     def look(self):
+        self._drop()
         try:
             self.page.wait_for_load_state()
             text = self.page.evaluate(READ)
@@ -283,10 +470,14 @@ class Browser:
         except Error:
             raise Failure("site_down") from None
         self.view += 1
+        address = self.page.url.removeprefix(self.site)
+        if self.code:
+            hidden = (t.replace(self.code, "(hidden)") for t in (title, address, text))
+            title, address, text = hidden
         return {
             "view": self.view,
             "title": title[:200],
-            "address": self.page.url.removeprefix(self.site)[:300],
+            "address": address[:300],
             "text": text[:MAX_TEXT],
             "image": base64.b64encode(image).decode(),
         }
@@ -378,6 +569,9 @@ class Browser:
         """Click, or describe the form first when the click would change data."""
         if view != self.view:
             raise Failure("changed")
+        if self.held and approved is not None:
+            return self._release(approved)
+        self._drop()
         item = self._find(number)
         sending = False
         try:
@@ -404,10 +598,17 @@ class Browser:
             before, self.downloads[:] = self.page.url, []
             self.blocked = self.outside = False
             opens = not form and item.evaluate("e => e.tagName === 'A'")
+            name = item.evaluate("e => (e.innerText || e.value || e.ariaLabel || '')")
+            self.clicking = not form
             item.click()
             self.page.wait_for_load_state()
             if not opens:
                 self.page.wait_for_timeout(300)  # A script may send it a little later.
+            self.clicking = False
+            if self.held:
+                if not opens or self.page.url == before:
+                    return self._describe(" ".join(name.split())[:200])
+                self._drop()  # A link that opened its page. It only counts visits.
             sent = sending and self.writing is None
             if self.outside and not sent and self.page.url == before:
                 raise Failure("outside")
@@ -419,7 +620,7 @@ class Browser:
             # After an approved click the site may have received the form.
             raise Failure("unsure" if sending else "not_clicked") from None
         finally:
-            self.writing = None
+            self.writing, self.clicking = None, False
         return {}
 
     def back(self):
@@ -438,6 +639,8 @@ def perform(browser, path, data):
         )
     if path == "/stop":
         return browser.stop() if browser.mission in (mission, None) else {}
+    if path == "/code":
+        return browser.enter(mission, str(data["code"]))
     browser.check(mission)
     if path == "/look":
         return browser.look()

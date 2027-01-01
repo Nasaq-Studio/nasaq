@@ -19,9 +19,11 @@ PER_DAY = 5
 def place(form):
     """Where a form is sent and what its button adds, the same for every job or message.
 
-    Empty when it is too long to compare.
+    Empty when it is too long to compare, or a script does not say what it does.
     """
     address, name, value = (*map(str, form["sends"]), "", "")[:3]
+    if name == "script" and not value:
+        return ""
     parts = urlsplit(address)
     text = parts.path + (f"?{parts.query}" if parts.query else "")
     text += f" {name}={value}" if name else ""

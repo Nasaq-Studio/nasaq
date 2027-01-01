@@ -59,6 +59,7 @@ from .models import (
 from .services import Conflict
 from .views import page
 
+ASKS = (Move.Kind.ASK, Move.Kind.CODE)
 EXAMPLES = (
     (
         "search",
@@ -105,10 +106,12 @@ def situation():
     waiting = next((move for move in moves if move.state == "waiting"), None)
     state = mission.state if mission else "idle"
     if state == "waiting":
-        state = "ask" if waiting and waiting.kind == Move.Kind.ASK else "approve"
+        state = "ask" if waiting and waiting.kind in ASKS else "approve"
     elif state != "active" and (problem or not operator.enabled):
         state = "setup"
     mode = {"active": "tell", "ask": "answer", "approve": "correct"}.get(state, "start")
+    if waiting and waiting.kind == Move.Kind.CODE:
+        mode = "code"
     return {
         "state": state,
         "mode": "" if state == "setup" else mode,
@@ -234,6 +237,8 @@ def act(request):
         elif action == "approve":
             always = request.POST.get("always") == "1"
             missions.approve(pk, move, request.user, always)
+        elif action == "code":
+            missions.give_code(pk, move, text)
         elif action in ("answer", "correct"):
             missions.answer(pk, move, request.user, text, lesson)
         else:

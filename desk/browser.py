@@ -8,7 +8,7 @@ from django.conf import settings
 from nasaq.secrets import secret
 
 CODES = frozenset(
-    "no_session site_down site_login site_code not_allowed outside changed no_element not_filled not_clicked "
+    "no_session site_down site_login site_code site_captcha not_allowed outside changed no_element not_filled not_clicked "
     "form_incomplete unsure invalid_request bad_file gone".split()
 )
 
