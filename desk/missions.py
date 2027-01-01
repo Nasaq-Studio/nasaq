@@ -111,7 +111,9 @@ def save_settings(actor, *, primary, password="", enabled=False, **values):
 
 @transaction.atomic
 def start(goal, actor):
-    row = settings()
+    goal, row = goal.strip(), settings()
+    if not 1 <= len(goal) <= 1000:
+        raise Conflict("اكتب المطلوب، حتى 1000 حرف.")
     if not row.enabled:
         raise Conflict("فعّل المتصفح من الإعدادات أولًا.")
     if reason := problem(row):
@@ -145,7 +147,7 @@ def _locked(pk):
 def _waiting(mission, move_id):
     move = mission.moves.filter(pk=move_id, state=Move.State.WAITING).first()
     if mission.state != Mission.State.WAITING or not move:
-        raise Conflict("تغيّرت حالة المهمة. راجع آخر خطوة.")
+        raise Conflict("الوضع اتغيّر. راجع آخر خطوة وجرّب تاني.")
     return move
 
 
@@ -167,16 +169,18 @@ def approve(pk, move_id, actor):
 
 
 @transaction.atomic
-def answer(pk, move_id, actor, text, keep):
-    """Answer a question, or refuse a form and say what to change."""
+def answer(pk, move_id, actor, text, lesson=""):
+    """Answer a question, or refuse a form and say what to change.
+
+    The lesson is what the owner wants to hold for later work, in general words.
+    """
     mission = _locked(pk)
     move = _waiting(mission, move_id)
     text = text.strip()
     if not 1 <= len(text) <= 1000:
         raise Conflict("اكتب ردك، حتى 1000 حرف.")
-    if keep:
-        known = f"{move.detail['question']} {text}" if move.kind == "ask" else text
-        teach(known if len(known) <= 500 else text)
+    if lesson.strip():
+        teach(lesson)
     move.reply = text
     refused = move.kind == Move.Kind.CLICK
     move.state = Move.State.REFUSED if refused else Move.State.DONE
@@ -187,16 +191,17 @@ def answer(pk, move_id, actor, text, keep):
 
 
 @transaction.atomic
-def tell(pk, text, keep):
-    """Guide an open mission without waiting for a question."""
+def tell(pk, text, lesson=""):
+    """Guide a mission while it works."""
     mission = _locked(pk)
     text = text.strip()
     if not 1 <= len(text) <= 1000:
         raise Conflict("اكتب التوجيه، حتى 1000 حرف.")
-    if keep or mission.state not in Mission.OPEN:
-        teach(text)
-    if mission.state in Mission.OPEN:
-        mission.moves.create(kind=Move.Kind.TOLD, reply=text)
+    if mission.state != Mission.State.ACTIVE:
+        raise Conflict("الوضع اتغيّر قبل ما توجيهك يوصل. راجعه وابعته تاني.")
+    if lesson.strip():
+        teach(lesson)
+    mission.moves.create(kind=Move.Kind.TOLD, reply=text)
 
 
 @transaction.atomic

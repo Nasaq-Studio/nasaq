@@ -162,9 +162,8 @@ class PersonaPageTests(RunSetup, TestCase):
 
         self.assertRedirects(self.post("publish"), self.url + "#top")
         studio = self.client.get("/")
-        self.assertContains(studio, "Talk to Sara")
+        self.assertContains(studio, "اتكلم مع سارة")
         self.assertContains(studio, "Hi, I am Sara.")
-        self.assertContains(self.client.get("/workspace/"), "تحدّث مع سارة")
         self.assertContains(self.post("publish", based_on=1), "نُشرت نسخة أحدث")
 
         first = Persona.objects.last().pk

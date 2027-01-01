@@ -177,7 +177,7 @@ export async function mountAvatar(stage, state) {
   function tick(ms) {
     requestAnimationFrame(tick);
     const time = ms / 1000;
-    if (time - last < 0.032 || document.hidden) return;
+    if (time - last < 0.032 || document.hidden || !stage.clientWidth) return;
     const delta = Math.min(0.15, time - last);
     last = time;
     const talking = Boolean(state.speaking);

@@ -1,0 +1,111 @@
+{% load static %}<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>{{ persona.name_ar }}</title>
+  <link rel="icon" href="{% static 'nasaq.svg' %}">
+  <link rel="stylesheet" href="{% static 'app.css' %}">
+  <link rel="stylesheet" href="{% static 'studio.css' %}">
+  <script defer src="{% static 'voice.js' %}"></script>
+  <script defer src="{% static 'app.js' %}"></script>
+</head>
+<body class="app" data-live="{% url 'live' %}" data-act="{% url 'act' %}" data-panel-css="{% static 'desk.css' %}" data-talk="{% static 'room.js' %}">
+  {% csrf_token %}
+  <header class="top">
+    <strong class="brand"><img src="{% static 'nasaq.svg' %}" alt="" width="30" height="30">{{ persona.name_ar }}</strong>
+    <div class="switch" role="group" aria-label="الوضع">
+      <button id="toWork" aria-pressed="true">الشغل<span id="calls" hidden> · مستنيك</span></button>
+      {% if project %}<button id="toTalk" aria-pressed="false">الكلام</button>{% endif %}
+    </div>
+    <div class="links">
+      <a href="{% url 'work' %}" id="openWork">شغله</a>
+      <a href="{% url 'home' %}?state=review" id="drafts" hidden></a>
+      <a href="{% url 'operator' %}" id="openSettings">الإعدادات</a>
+      <details class="me-menu"><summary aria-label="حسابك">حسابك</summary><div><a href="{{ account_url }}">الباسورد والأمان</a>
+        <form method="post" action="{% url 'idenplane:logout' %}">{% csrf_token %}<button>خروج</button></form></div></details>
+    </div>
+  </header>
+  <main id="workPane" class="desk">
+    <section class="chat" aria-label="المحادثة">
+      <div id="steps" role="log" aria-label="خطواته وردودك" tabindex="0"></div>
+      <button id="newer" hidden>↓ خطوات جديدة</button>
+      <form id="say">
+        <p id="moved" hidden><span>الوضع اتغيّر وإنت بتكتب. راجع كلامك الأول.</span> <button type="button" id="keepWords">كلامي لسه مناسب</button></p>
+        <p id="problem" role="alert"></p>
+        <label for="words" id="sayLabel"></label>
+        <div class="box"><textarea id="words" rows="2" maxlength="1000" dir="auto"></textarea><button class="main" id="saySend"></button></div>
+        <div id="teach" hidden><label class="tick"><input type="checkbox" id="remember"> افتكرها للمرات الجاية</label>
+          <input id="lesson" maxlength="500" dir="auto" hidden aria-label="الدرس بشكل عام" placeholder="اكتبها كقاعدة عامة، مثال: خلّي العرض 4 جمل"></div>
+      </form>
+    </section>
+    <section id="screen" aria-label="شاشته"></section>
+    <p id="spoken" class="sr" role="status"></p>
+  </main>
+  {% if project %}
+  <div id="talkPane" class="talk" hidden><div class="room">
+    <section id="stage" aria-label="{{ persona.name_ar }} · شخصية ثلاثية الأبعاد"
+      data-model="{% static 'avatar/nasaq.fbx' %}" data-face="{% static 'avatar/head_color.tga' %}"
+      data-hair="{% static 'avatar/opacity_color.tga' %}" data-normal="{% static 'avatar/head_normal.tga' %}"
+      data-body="{% static 'avatar/body_color.tga' %}">
+      <div class="light"></div>
+      <canvas aria-hidden="true"></canvas>
+      <div class="stagebar">
+        <span class="badge"><i></i><span id="state" role="status">لحظة</span></span>
+        <button id="expand" title="تكبير الشخصية" aria-label="تكبير الشخصية" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5m0 6v5h-5M8 20H3v-5"/></svg></button>
+      </div>
+      <div class="overlay">
+        <p id="caption" dir="auto"></p>
+        <div class="controls">
+          <button id="sound" title="كتم صوته" aria-label="كتم صوته" aria-pressed="true">
+            <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M15.8 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><path class="off" d="m16 9 6 6m0-6-6 6"/></svg>
+          </button>
+          <button id="talk">
+            <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
+            <span>اتكلم مع {{ persona.name_ar }}</span>
+          </button>
+          <button id="stop" disabled title="إيقاف" aria-label="إيقاف الكلام أو إلغاء التسجيل"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
+        </div>
+        <div class="voice-options">
+          <span id="voiceInfo"></span>
+          <button id="previewVoice" type="button">جرّب الصوت</button>
+          <label title="بعد كل رد مسموع يفتح الميكروفون تاني لحد ما تدوس إيقاف"><input type="checkbox" id="follow"> محادثة مستمرة</label>
+        </div>
+      </div>
+    </section>
+    <aside id="conversation" data-status="{% url 'studio-status' project.pk %}" data-reply="{% url 'studio-reply' project.pk %}" data-team="{% url 'studio-team' project.pk %}" data-hear="{% url 'studio-hear' %}" data-speak="{% url 'studio-speak' %}">
+      <details class="options"><summary><span id="routeInfo" dir="auto"></span></summary><div>
+        <label>المشروع <select id="project">{% for item in projects %}<option value="{{ item.pk }}" {% if item.pk == project.pk %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></label>
+        <label>الموديل <select id="model" autocomplete="off"><option value="">{% if orchestrated %}Orchestrator{% else %}اختيار الإعدادات{% endif %}</option>{% for item in models %}<option value="{{ item.id }}">{{ item.title }}</option>{% endfor %}</select></label>
+        <label>لغة الكلام <select id="language"><option value="ar">عربي</option><option value="en">English</option></select></label></div>
+      </details>
+      <div class="routing"><a id="setup" href="{% url 'portal' %}" hidden>اختار موديل للكلام</a><span id="notesUnseen" class="unseen" role="status" dir="auto" hidden></span></div>
+      <section id="team" aria-label="تقدّم الفريق" hidden>
+        <div class="teamhead"><strong id="teamTitle" role="status" dir="auto"></strong><a id="teamLink"></a><button id="teamAction"></button><button id="teamHide" title="إخفاء" aria-label="إخفاء" hidden>×</button></div>
+        <ol id="teamSteps"></ol>
+        <p id="teamProblem" dir="auto" hidden></p>
+      </section>
+      <div id="thread" role="log" aria-label="الكلام" tabindex="0"></div>
+      <div id="composer">
+        <div id="actions"><button data-mode="status"></button><button data-mode="draft"></button><button data-mode="remember"></button></div>
+        <form id="messageForm">
+          <textarea id="message" dir="auto" rows="2" maxlength="1200" aria-label="رسالة إلى {{ persona.name_ar }}" required></textarea>
+          <button id="send" type="submit" aria-label="إرسال" title="إرسال"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+        </form>
+        <p id="alert" role="alert"></p>
+      </div>
+    </aside>
+  </div></div>
+  {% endif %}
+  <dialog id="panel" aria-labelledby="panelTitle">
+    <header><h2 id="panelTitle">شغله</h2><button id="closePanel">إغلاق</button></header>
+    {% include "nav.html" %}
+    <div id="panelBody"></div>
+  </dialog>
+  {{ now|json_script:"now" }}
+  {{ history|json_script:"history" }}
+  {{ models|json_script:"models" }}
+  {{ voice|json_script:"persona" }}
+  {{ defaults|json_script:"defaults" }}
+</body>
+</html>

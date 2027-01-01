@@ -15,6 +15,7 @@ from . import (
     speech,
     team,
     voices,
+    work,
 )
 from .models import Project, Purpose
 
@@ -67,16 +68,14 @@ def room(request):
         if request.GET.get("project", "").isdigit()
         else projects.first()
     )
-    if project is None:
-        from django.shortcuts import redirect
-
-        return redirect("projects")
     persona = identity.current()
-    history = [serialize(turn) for turn in reversed(list(project.turns.all()[:40]))]
+    turns = project.turns.all()[:40] if project else ()
+    history = [serialize(turn) for turn in reversed(list(turns))]
     return render(
         request,
-        "studio.html",
+        "desk.html",
         {
+            "now": work.snapshot(),
             "project": project,
             "projects": projects,
             "history": history,

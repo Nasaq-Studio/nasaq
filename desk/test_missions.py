@@ -129,11 +129,13 @@ class WorkingTests(MissionSetup, TestCase):
     def test_a_correction_returns_to_the_model_and_is_kept(self):
         self.start()
         _, mission, move = self.step(says("click", n=3))
-        missions.answer(mission.pk, move.pk, self.owner, "السعر قليل، خليه 150", True)
-        self.assertEqual(Lesson.objects.get().body, "السعر قليل، خليه 150")
+        missions.answer(
+            mission.pk, move.pk, self.owner, "السعر قليل، خليه 150", "ماتنزلش عن 150"
+        )
+        self.assertEqual(Lesson.objects.get().body, "ماتنزلش عن 150")
         self.step(says("fill", fields=[{"n": 2, "text": 150}]))
         system, content = self.content()
-        self.assertIn("خليه 150", system)
+        self.assertIn("ماتنزلش عن 150", system)
         self.assertIn("the owner refused", content)
         self.assertEqual(
             self.site.did("fill")[0]["fields"], [{"n": 2, "text": "150", "name": "Bid"}]
@@ -146,7 +148,7 @@ class WorkingTests(MissionSetup, TestCase):
         self.assertEqual(mission.state, "waiting")
         with self.assertRaises(Conflict):
             missions.approve(mission.pk, move.pk, self.owner)
-        missions.answer(mission.pk, move.pk, self.owner, "20 دولار", False)
+        missions.answer(mission.pk, move.pk, self.owner, "20 دولار")
         self.assertFalse(Lesson.objects.exists())
         self.step(says("back"))
         self.assertIn("20 دولار", self.content()[1])
@@ -280,39 +282,91 @@ class LimitTests(MissionSetup, TestCase):
 
 
 class PageTests(MissionSetup, TestCase):
-    def test_the_owner_reads_answers_and_teaches(self):
-        response = self.client.post(reverse("work"), {"goal": "دوّر على شغل"})
+    def act(self, action, **data):
+        return self.client.post(reverse("act"), {"action": action, **data})
+
+    def live(self):
+        return self.client.get(reverse("live")).json()
+
+    def test_one_page_follows_the_whole_work(self):
+        self.assertContains(self.client.get("/"), 'id="now"')
+        self.assertIn("عايزني أشتغل على إيه", self.live()["screen"])
+        self.assertEqual(self.live()["mode"], "start")
+        self.assertEqual(self.act("start", text=" ").status_code, 409)
+        now = self.act("start", text="دوّر على شغل").json()
         mission = Mission.objects.get()
-        url = reverse("mission", args=[mission.pk])
-        self.assertRedirects(response, url)
-        self.assertContains(self.client.get(url), "data-live")
+        self.assertEqual((now["state"], now["mode"]), ("active", "tell"))
         self.step(says("click", n=3))
-        page = self.client.get(url)
-        self.assertContains(page, "هذا ما سيُرسل")
-        self.assertContains(page, "90")
-        self.assertNotContains(page, "data-live")
-        control = reverse("mission-control", args=[mission.pk])
-        move = Move.objects.get()
-        data = {"action": "answer", "move": move.pk, "text": "زوّد السعر", "keep": "on"}
-        self.client.post(control, data)
-        self.assertContains(self.client.get(reverse("work")), "زوّد السعر")
-        lesson = Lesson.objects.get()
-        self.client.post(reverse("lessons"), {"retire": lesson.pk})
-        self.assertEqual(missions.lessons(), [])
-        self.client.post(reverse("lessons"), {"body": "اقرأ الشغلانة كاملة"})
-        self.assertEqual(missions.lessons(), ["اقرأ الشغلانة كاملة"])
+        now = self.live()
+        self.assertEqual((now["state"], now["mode"]), ("approve", "correct"))
+        self.assertIn("ده اللي هيتبعت بالظبط", now["screen"])
+        self.assertIn("90", now["screen"])
+        place = {"mission": now["mission"], "move": now["move"]}
         image = self.client.get(reverse("mission-image", args=[mission.pk, 1]))
         self.assertEqual(image.content, b"jpg")
-        self.client.post(control, {"action": "cancel"})
-        self.assertContains(self.client.get(url), "أُلغيت")
-        self.client.post(control, {"action": "tell", "text": "كنت هرفضها"})
-        self.assertIn("كنت هرفضها", missions.lessons())
-        self.assertEqual(self.client.post(control, {"action": "x"}).status_code, 400)
-        self.assertEqual(self.client.get(control).status_code, 405)
+        now = self.act("correct", text="زوّد السعر", lesson="السعر 100 أو أكتر", **place)
+        self.assertEqual(now.json()["state"], "active")
+        self.assertEqual(missions.lessons(), ["السعر 100 أو أكتر"])
+        self.assertEqual(self.act("approve", **place).status_code, 409)
+        self.step(says("click", n=3))
+        now = self.live()
+        place["move"] = now["move"]
+        self.assertEqual(self.act("approve", **place).json()["state"], "active")
+        self.step()
+        self.step(says("finish", summary="بعت العرض"))
+        now = self.live()
+        self.assertEqual(
+            (now["state"], now["mode"], now["mission"]), ("done", "start", "")
+        )
+        self.assertIn("بعت العرض", now["screen"])
+        self.assertIn("اللي اتبعت باسمك", now["screen"])
+        page = self.client.get(reverse("mission", args=[mission.pk]))
+        self.assertContains(page, "زوّد السعر")
+
+    def test_words_never_answer_a_newer_question(self):
+        pk = self.act("start", text="دوّر على شغل").json()["mission"]
+        self.step(says("ask", question="متاح إمتى؟"))
+        first = self.live()
+        self.assertEqual(
+            self.act("tell", mission=pk, text="ركّز على Django").status_code, 409
+        )
+        self.assertEqual(missions.lessons(), [])
+        place = {"mission": pk, "move": first["move"]}
+        self.assertEqual(self.act("answer", text="بالليل", **place).status_code, 200)
+        self.step(says("ask", question="بكام؟"))
+        self.assertEqual(self.act("answer", text="بالليل", **place).status_code, 409)
+        self.assertEqual(self.live()["state"], "ask")
+
+    def test_pause_cancel_and_bad_requests(self):
+        pk = self.act("start", text="دوّر على شغل").json()["mission"]
+        self.assertTrue(self.act("pause").json()["paused"])
+        self.assertFalse(self.act("resume-worker").json()["paused"])
+        for data in ({"action": "x", "mission": pk, "move": 1}, {"action": "tell"}):
+            self.assertEqual(self.client.post(reverse("act"), data).status_code, 400)
+        self.assertEqual(self.act("approve", mission=pk).status_code, 400)
+        self.assertEqual(self.act("cancel", mission=pk).json()["state"], "cancelled")
+        self.assertEqual(self.client.get(reverse("act")).status_code, 405)
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("live")).status_code, 302)
+
+    def test_the_page_says_what_is_missing(self):
+        self.save(enabled=False)
+        now = self.live()
+        self.assertEqual((now["state"], now["mode"]), ("setup", ""))
+        self.assertIn(reverse("operator"), now["screen"])
+
+    def test_lessons(self):
+        self.client.post(reverse("lessons"), {"body": "اقرأ الشغلانة كاملة"})
+        self.assertContains(self.client.get(reverse("work")), "اقرأ الشغلانة كاملة")
+        self.client.post(reverse("lessons"), {"retire": Lesson.objects.get().pk})
+        self.assertEqual(missions.lessons(), [])
 
     def test_settings_need_a_recent_sign_in(self):
         url = reverse("operator")
         self.assertEqual(self.client.get(url).status_code, 302)
+        panel = self.client.get(url, headers={"X-Panel": "1"})
+        self.assertEqual(panel.status_code, 401)
+        self.assertIn("next=%2Fadmin%2Fbrowser%2F", panel.json()["sign_in"])
         sign_in(self.client, self.owner)
         self.assertNotContains(self.client.get(url), "site-pass-1")
         data = {
@@ -324,7 +378,7 @@ class PageTests(MissionSetup, TestCase):
             "max_cost": "0.5",
             "enabled": "on",
         }
-        self.assertRedirects(self.client.post(url, data), reverse("work"))
+        self.assertRedirects(self.client.post(url, data), url)
         row = missions.settings()
         self.assertEqual((row.about, row.max_cost, row.enabled), ("New", 500_000, True))
         self.client.logout()

@@ -19,14 +19,14 @@ try {
   /* Storage is optional. */
 }
 function showRoute() {
-  const place = (item) => item.title + (item.on_device ? ' (local)' : '');
+  const place = (item) => item.title + (item.on_device ? ' (على جهازك)' : '');
   const chat = chatModel();
   const draft = picked() || defaults.draft;
   $('setup').hidden = Boolean(chat && draft);
   const text =
     chat && chat.id === draft?.id
       ? place(chat)
-      : `Chat: ${chat ? place(chat) : 'not set'} · Drafts: ${draft ? place(draft) : 'not set'}`;
+      : `الكلام: ${chat ? place(chat) : 'لسه'} · المسودات: ${draft ? place(draft) : 'لسه'}`;
   if ($('routeInfo').textContent !== text) $('routeInfo').textContent = text;
 }
 picker.onchange = () => {
@@ -58,6 +58,8 @@ const history = JSON.parse($('history').textContent);
 const lang = () => $('language').value;
 const ar = () => lang() === 'ar';
 const wording = (en, arabic) => (ar() ? arabic : en);
+// The owner may be working on the same page while the character is hidden.
+const away = () => document.hidden || $('talkPane').hidden;
 $('language').value = 'ar';
 try {
   if (localStorage.getItem('nasaq.language') === 'en') $('language').value = 'en';
@@ -110,14 +112,14 @@ function display() {
                 : 'starting';
   $('stage').dataset.phase = phase;
   $('state').textContent = {
-    permission: 'Waiting for microphone',
-    listening: 'Listening',
-    thinking: 'Thinking',
-    preparing: 'Preparing voice',
-    transcribing: 'Transcribing',
-    speaking: 'Speaking',
-    ready: 'Ready',
-    starting: checked ? 'No chat model' : 'Starting',
+    permission: 'مستني الميكروفون',
+    listening: 'بسمعك',
+    thinking: 'بفكّر',
+    preparing: 'بجهّز الصوت',
+    transcribing: 'بحوّل الصوت لنص',
+    speaking: 'بتكلم',
+    ready: 'جاهز',
+    starting: checked ? 'محتاج موديل للكلام' : 'لحظة',
   }[phase];
   if (state.speaking && state.charIndex) {
     const el = $('caption');
@@ -126,10 +128,10 @@ function display() {
       el.clientHeight * 0.42;
   }
   $('talk').querySelector('span').textContent = state.listening
-    ? 'Finish turn'
+    ? 'خلصت كلامي'
     : state.speaking
-      ? 'Interrupt & talk'
-      : 'Talk to ' + persona.name.en;
+      ? 'قاطعه واتكلم'
+      : 'اتكلم مع ' + persona.name.ar;
   const busy = state.thinking || state.starting || state.transcribing;
   $('talk').disabled = busy;
   $('stop').disabled =
@@ -147,30 +149,30 @@ function display() {
     picker.disabled =
       busy || state.listening;
   $('voiceInfo').textContent = state.listening
-    ? 'Mic on · Pause to send'
+    ? 'الميكروفون شغال. اسكت لحظة علشان يتبعت'
     : !sound
-      ? 'Muted · Mic off'
-      : voiceText() + ' · Mic off';
+      ? 'الصوت مكتوم'
+      : voiceText();
 }
 function voiceText() {
   // A reply can be in the other language than the one chosen for the next message.
   const language = state.preparing || state.speaking ? state.spoken : lang();
   const title = persona.titles[language];
-  const local = language === 'ar' || voiceFor('en') ? 'Local voice' : 'Text only, no local voice';
+  const local = language === 'ar' || voiceFor('en') ? 'صوت محلي' : 'كتابة بس، مفيش صوت محلي';
   if (!title) return local;
-  if (state.voice === 'private') return local + ', this reply stays on your computer';
-  if (state.voice === 'failed') return local + ', the chosen voice is unavailable';
+  if (state.voice === 'private') return local + '، والرد ده مابيخرجش من جهازك';
+  if (state.voice === 'failed') return local + '، لأن الصوت المختار مش شغال';
   return title;
 }
 // `turn` lets the server check where the text came from before a provider reads it.
 function read(text, language, voiceSession, turn) {
-  if (!sound || document.hidden) return;
+  if (!sound || away()) return;
   speak(
     state,
     text,
     language,
     display,
-    () => alertUser('Speech unavailable. Try Test voice again or check your sound settings.'),
+    () => alertUser('الصوت مش شغال. دوس «جرّب الصوت» أو راجع صوت الجهاز.'),
     () => {
       if (voiceSession !== session || !$('follow').checked) return;
       followTimer = setTimeout(() => {
@@ -178,7 +180,7 @@ function read(text, language, voiceSession, turn) {
         if (
           voiceSession === session &&
           $('follow').checked &&
-          !document.hidden &&
+          !away() &&
           !input.value.trim() &&
           !$('talk').disabled &&
           !state.speaking &&
@@ -206,14 +208,6 @@ function stop() {
   if (recording) recording(true);
   display();
 }
-function showChat(chat) {
-  $('thread').hidden = !chat;
-  $('composer').hidden = !chat;
-  $('activity').hidden = chat;
-  $('chatTab').setAttribute('aria-pressed', chat);
-  $('activityTab').setAttribute('aria-pressed', !chat);
-  if (chat) $('thread').scrollTop = $('thread').scrollHeight;
-}
 function addBubble(text, role, language, brief, kind, source, sharedNotes, fallback, id) {
   const block = document.createElement('div');
   block.className = 'bubble ' + role;
@@ -222,21 +216,21 @@ function addBubble(text, role, language, brief, kind, source, sharedNotes, fallb
     title.className = 'speaker';
     title.textContent =
       kind === 'draft'
-        ? persona.name.en + ' · Draft ready'
+        ? persona.name.ar + ' · المسودة جاهزة'
         : kind === 'team'
-          ? persona.name.en + ' · Team at work'
+          ? persona.name.ar + ' · الفريق شغال'
         : kind === 'memory'
-          ? persona.name.en + ' · Memory saved'
-          : persona.name.en;
+          ? persona.name.ar + ' · اتحفظت'
+          : persona.name.ar;
     if (source) {
       const info = document.createElement('span');
       info.className = fallback ? 'source fallback' : 'source';
       info.textContent =
-        source + (fallback ? ' · Fallback' : '') + (sharedNotes ? ' · Notes shared' : '');
+        source + (fallback ? ' · بديل' : '') + (sharedNotes ? ' · شاف الملاحظات' : '');
       title.append(info);
     }
     const replay = document.createElement('button');
-    replay.textContent = '▶ Listen';
+    replay.textContent = '▶ اسمع';
     replay.onclick = () => {
       if (state.listening || state.thinking || state.transcribing || state.starting) return;
       if (!sound) $('sound').click();
@@ -253,7 +247,7 @@ function addBubble(text, role, language, brief, kind, source, sharedNotes, fallb
   if (brief && kind === 'team') {
     const a = document.createElement('a');
     a.href = '/requests/' + Number(brief) + '/';
-    a.textContent = 'Follow the work ↗';
+    a.textContent = 'تابع الشغل';
     block.append(a);
   } else if (brief) {
     const note = document.createElement('small');
@@ -264,7 +258,7 @@ function addBubble(text, role, language, brief, kind, source, sharedNotes, fallb
         : 'Check facts and assumptions before approving this draft.';
     const a = document.createElement('a');
     a.href = '/requests/' + Number(brief) + '/';
-    a.textContent = 'Review saved draft ↗';
+    a.textContent = 'راجع المسودة';
     block.append(note, a);
   }
   $('thread').append(block);
@@ -278,49 +272,49 @@ function addReply(turn) {
 }
 
 const errors = {
-  invalid: 'Please check your message and try again.',
-  paused: 'The worker is paused. Resume it in Workspace before requesting a draft.',
-  memory_length: 'Keep a memory note to 360 characters or fewer.',
-  stale: 'Project notes changed during this turn. Please retry.',
-  busy: 'Another request is still being answered. Please try again shortly.',
-  silence: 'I didn’t catch that. Try speaking closer to your microphone.',
-  audio: 'Please record a short message of up to 28 seconds.',
-  voice: 'Voice input is unavailable. You can still type.',
-  unrouted: 'No model is set for this yet. Choose one in Manage AI models.',
-  disabled: 'The selected model is disabled. Choose another or enable it in Manage AI models.',
-  vault: 'The provider key could not be read. Enter it again in Manage AI models.',
-  auth: 'The provider rejected the key or sign-in. Check it in Manage AI models.',
-  quota: 'The provider account has no credit left.',
-  rate_limited: 'The provider is receiving too many requests. Try again shortly.',
-  timeout: 'The model took too long to answer. Try again.',
-  unavailable: 'The provider could not be reached. Try again shortly.',
-  invalid_request: 'The provider rejected the request. Test the model in Manage AI models.',
-  spend_cap: 'This message could exceed the provider’s monthly spending limit, so it was not sent.',
-  unpriced: 'Set the model’s prices in Manage AI models first.',
-  run_cap: 'Planning this could exceed the cost limit for one request. Raise it in Team.',
-  bad_plan: 'The orchestrator did not write a valid plan. Try again or choose a stronger model.',
-  team_busy: 'Your team is already working on a request in this project.',
-  blocked: 'A model is disabled or may no longer see this request. Check Team.',
-  too_long: 'A result was too long. Ask for a shorter one or split the request.',
-  lost: 'The worker stopped during a step. The provider may have billed it.',
-  deadline: 'The request took longer than 10 minutes.',
-  off: 'The orchestrator was turned off during the work.',
-  internal: 'Something went wrong in the app. Check the worker log.',
-  run_changed: 'This request has changed. Check its latest state.',
-  bridge: 'The subscription service is not running on this computer. Run start.ps1 -Subscriptions.',
-  not_installed: 'The subscription program was not found on this computer.',
-  tool_use: 'The model tried to use a tool, so its answer was rejected. Try again.',
-  refused: 'The model declined to answer this message.',
-  incomplete: 'The model returned an incomplete answer. Please try again.',
+  invalid: 'راجع رسالتك وجرّب تاني.',
+  paused: 'الشغل واقف مؤقتًا. كمّله من «شغله»، المسودات، قبل ما تطلب مسودة.',
+  memory_length: 'الملاحظة لازم تبقى 360 حرف أو أقل.',
+  stale: 'ملاحظات المشروع اتغيّرت وإحنا بنتكلم. جرّب تاني.',
+  busy: 'لسه برد على طلب تاني. جرّب كمان لحظة.',
+  silence: 'ماسمعتش كويس. قرّب من الميكروفون.',
+  audio: 'سجّل رسالة قصيرة لحد 28 ثانية.',
+  voice: 'التسجيل مش متاح دلوقتي. تقدر تكتب.',
+  unrouted: 'لسه مفيش موديل للاستخدام ده. اختاره من الإعدادات، الموديلات.',
+  disabled: 'الموديل المختار متعطل. اختار غيره أو فعّله من الإعدادات، الموديلات.',
+  vault: 'مفتاح البروفايدر ماتقراش. اكتبه تاني في الإعدادات، الموديلات.',
+  auth: 'البروفايدر رفض المفتاح أو تسجيل الدخول. راجعه في الإعدادات، الموديلات.',
+  quota: 'رصيد البروفايدر خلص.',
+  rate_limited: 'البروفايدر عليه ضغط. جرّب كمان شوية.',
+  timeout: 'الموديل اتأخر في الرد. جرّب تاني.',
+  unavailable: 'مفيش اتصال بالبروفايدر. جرّب كمان شوية.',
+  invalid_request: 'البروفايدر رفض الطلب. اختبر الموديل من الإعدادات، الموديلات.',
+  spend_cap: 'الرسالة ممكن تعدّي حد الصرف الشهري، فماتبعتتش.',
+  unpriced: 'اكتب أسعار الموديل الأول في الإعدادات، الموديلات.',
+  run_cap: 'تخطيط الطلب ده ممكن يعدّي حد التكلفة. زوّده من الإعدادات، الفريق.',
+  bad_plan: 'الـ Orchestrator ماكتبش خطة سليمة. جرّب تاني أو اختار موديل أقوى.',
+  team_busy: 'الفريق شغال على طلب في المشروع ده.',
+  blocked: 'فيه موديل متعطل أو مابقاش مسموحله يشوف الطلب. راجع الإعدادات، الفريق.',
+  too_long: 'النتيجة أطول من المسموح. اطلب حاجة أقصر أو قسّم الطلب.',
+  lost: 'العامل وقف في نص خطوة. ممكن البروفايدر يكون حسبها.',
+  deadline: 'الطلب أخد أكتر من 10 دقايق.',
+  off: 'الـ Orchestrator اتقفل أثناء الشغل.',
+  internal: 'حصلت مشكلة في البرنامج. راجع سجل العامل.',
+  run_changed: 'الطلب اتغيّر. راجع آخر حالة.',
+  bridge: 'خدمة الاشتراكات مش شغالة على الجهاز. شغّل start.ps1 -Subscriptions.',
+  not_installed: 'برنامج الاشتراك مش موجود على الجهاز.',
+  tool_use: 'الموديل حاول يستخدم أداة فرده اترفض. جرّب تاني.',
+  refused: 'الموديل رفض يرد على الرسالة دي.',
+  incomplete: 'الرد وصل ناقص. جرّب تاني.',
 };
 async function post(url, body) {
   const response = await fetch(url, { method: 'POST', body, headers: { 'X-CSRFToken': csrf } });
   if (response.redirected) {
     location.replace('/login/');
-    throw Error('Please sign in again.');
+    throw Error('سجّل الدخول تاني.');
   }
   const result = await response.json();
-  if (!response.ok) throw Error(result.detail || errors[result.error] || 'The request failed. Please try again.');
+  if (!response.ok) throw Error(result.detail || errors[result.error] || 'الطلب مانفعش. جرّب تاني.');
   return result;
 }
 async function send(message, voiceSession) {
@@ -335,7 +329,6 @@ async function send(message, voiceSession) {
   alertUser('');
   state.thinking = true;
   display();
-  showChat(true);
   const bubble = addBubble(prompt, 'user', language);
   subtitles(wording('Thinking…', 'لحظة، أفكّر…'));
   input.value = '';
@@ -365,7 +358,7 @@ async function send(message, voiceSession) {
     bubble.remove();
     retry = { id: requestId, prompt, language };
     if (!input.value) input.value = prompt;
-    const warning = e.message || 'Could not reach the studio.';
+    const warning = e.message || 'مفيش اتصال بنَسَق.';
     alertUser(warning);
     subtitles(warning);
   } finally {
@@ -378,8 +371,8 @@ async function finishAudio(id, pcm, failed) {
   recording = null;
   state.listening = false;
   display();
-  if (!pcm || id !== session || document.hidden) {
-    subtitles(failed ? 'I couldn’t decode the recording.' : 'Recording discarded.');
+  if (!pcm || id !== session || away()) {
+    subtitles(failed ? 'معرفتش أقرا التسجيل.' : 'التسجيل اتلغى.');
     return;
   }
   state.transcribing = true;
@@ -390,15 +383,15 @@ async function finishAudio(id, pcm, failed) {
       api.hear + '?language=' + lang(),
       new Blob([pcm], { type: 'application/octet-stream' }),
     );
-    if (id !== session || document.hidden) {
-      subtitles('Recording discarded.');
+    if (id !== session || away()) {
+      subtitles('التسجيل اتلغى.');
       return;
     }
     state.transcribing = false;
     display();
     if (input.value.trim()) {
       input.value += ' ' + result.text;
-      subtitles('Your transcript was added to the unsent message.');
+      subtitles('ضفت كلامك للرسالة اللي لسه ماتبعتتش.');
     } else await send(result.text, id);
   } catch (e) {
     alertUser(e.message);
@@ -423,7 +416,7 @@ async function startTurn() {
     await capture(
       (pcm, failed) => finishAudio(id, pcm, failed),
       (finish) => {
-        if (id !== session || document.hidden) {
+        if (id !== session || away()) {
           finish(true);
           return;
         }
@@ -438,7 +431,7 @@ async function startTurn() {
       },
     );
   } catch {
-    const warning = 'Microphone unavailable. Allow access on this device or type a message.';
+    const warning = 'الميكروفون مش متاح. اسمحله أو اكتب رسالة.';
     alertUser(warning);
     subtitles(warning);
   } finally {
@@ -458,25 +451,24 @@ $('stop').onclick = stop;
 $('sound').onclick = () => {
   sound = !sound;
   if (!sound) silence(state);
-  const label = sound ? 'Mute spoken responses' : 'Enable spoken responses';
+  const label = sound ? 'كتم صوته' : 'تشغيل صوته';
   $('sound').setAttribute('aria-pressed', sound);
   $('sound').setAttribute('aria-label', label);
   $('sound').title = label;
   display();
 };
 $('expand').onclick = () => {
-  $('expand').setAttribute('aria-pressed', document.body.classList.toggle('focus'));
-  if (!document.body.classList.contains('focus')) showChat(true);
+  $('expand').setAttribute('aria-pressed', $('talkPane').classList.toggle('focus'));
 };
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' && !away() && !$('panel').open) {
     stop();
-    if (document.body.classList.contains('focus')) $('expand').click();
+    if ($('talkPane').classList.contains('focus')) $('expand').click();
   }
 });
 window.addEventListener('pagehide', stop);
 $('project').onchange = () => {
-  location.assign('/?project=' + $('project').value);
+  location.assign('/?talk&project=' + $('project').value);
 };
 $('messageForm').onsubmit = (e) => {
   e.preventDefault();
@@ -487,11 +479,6 @@ input.onkeydown = (e) => {
     e.preventDefault();
     send(input.value);
   }
-};
-$('chatTab').onclick = () => showChat(true);
-$('activityTab').onclick = () => {
-  showChat(false);
-  refresh();
 };
 const suggestions = {
   en: { status: 'What are you doing?', draft: 'Draft ', remember: 'Remember ' },
@@ -515,7 +502,7 @@ function languageChanged() {
     };
   }
   input.placeholder = wording(
-    `Say something to ${persona.name.en}…`,
+    `اكتب رسالة بالإنجليزي إلى ${persona.name.ar}…`,
     `اكتب رسالة إلى ${persona.name.ar}…`,
   );
 }
@@ -605,7 +592,7 @@ function showTeam(run) {
   $('teamProblem').textContent = problem;
   $('teamProblem').hidden = !problem;
   $('teamLink').href = '/requests/' + Number(run.brief) + '/';
-  $('teamLink').textContent = wording('Details ↗', 'التفاصيل ↗');
+  $('teamLink').textContent = wording('Details', 'التفاصيل');
   $('teamHide').hidden = !failed;
   $('teamHide').onclick = () => {
     localStorage.setItem(hiddenKey, run.id);
@@ -630,7 +617,7 @@ function showTeam(run) {
   };
 }
 async function refresh() {
-  if (document.hidden) return;
+  if (away()) return;
   try {
     const r = await fetch(api.status, { cache: 'no-store' });
     if (r.redirected) {
@@ -643,28 +630,6 @@ async function refresh() {
     persona.titles = info.voices;
     checked = true;
     state.ready = Boolean(chatModel());
-    for (const key of ['queued', 'review', 'memory']) $(key).textContent = info[key];
-    $('suggested').hidden = !info.suggested;
-    $('suggested').textContent = `Suggested notes to review: ${info.suggested} ↗`;
-    $('activityStatus').textContent =
-      (info.paused
-        ? 'Worker paused'
-        : info.online
-          ? 'Worker online'
-          : 'No recent worker heartbeat') +
-      ' · ' +
-      (state.ready ? 'Chat model set' : 'No chat model');
-    if (info.latest) {
-      const labels = {
-        queued: 'Queued',
-        review: 'Needs review',
-        accepted: 'Approved internally',
-        rejected: 'Rejected',
-        failed: 'Needs attention',
-      };
-      $('latest').textContent = info.latest.reference + ' · ' + labels[info.latest.state] + ' ↗';
-      $('latest').href = '/requests/' + info.latest.id + '/';
-    }
     if (
       lastSnapshot &&
       info.latest?.state === 'review' &&
@@ -677,7 +642,6 @@ async function refresh() {
     showTeam(info.run);
   } catch {
     state.ready = false;
-    $('activityStatus').textContent = 'Workspace unavailable';
   }
   display();
 }
@@ -710,11 +674,16 @@ refresh();
     lastSnapshot?.run?.state === 'active' ? 3000 : 8000,
   );
 })();
+document.addEventListener('talk:leave', stop);
+document.addEventListener('talk:enter', () => {
+  $('thread').scrollTop = $('thread').scrollHeight;
+  refresh();
+});
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stop();
+  if (away()) stop();
   else refresh();
 });
 mountAvatar($('stage'), state).catch(() => {
   $('stage').classList.add('fallback');
-  alertUser('3D view unavailable. The conversation is still active.');
+  alertUser('الشكل ثلاثي الأبعاد مش شغال، والكلام شغال عادي.');
 });

@@ -1,6 +1,6 @@
 # Nasaq Studio
 
-## Talk to Nasaq
+## Start
 
 Start Docker Desktop with Linux containers. Use Python 3.12 or `uv`. In PowerShell, run
 
@@ -10,13 +10,16 @@ Set-Location -LiteralPath 'D:\Digital Human'
 Get-Content -Raw 'D:\Digital Human\.local\owner_password'
 ```
 
-Use the last command privately if you need the original password. Open [the studio](http://127.0.0.1:18080/) in Chrome or Edge and choose **Sign in with Idenplane**. The user is `owner`. First startup downloads roughly 200 MB of pinned speech models plus Docker images and dependencies. Subsequent starts verify the weights locally. No GPU is required. Then choose a model as described in [AI models](#ai-models). Until you do, notes and status work but chat and drafts do not.
+Use the last command privately if you need the original password. Open [the page](http://127.0.0.1:18080/) in Chrome or Edge and choose **Sign in with Idenplane**. The user is `owner`. First startup downloads roughly 200 MB of pinned speech models plus Docker images and dependencies. Subsequent starts verify the weights locally. No GPU is required. Then choose a model as described in [AI models](#ai-models). Until you do, notes and status work but chat and drafts do not.
 
-1. Click **Listen** to hear the greeting. Use **Talk to Nasaq** for one turn. Allow the microphone and pause to send, or click **Finish turn**. Recording stops after 28 seconds. If the text box already contains a message, the transcript is appended for editing.
-2. **Hands-free** starts a voice conversation and reopens the mic after each spoken reply. Use the square Stop button or Escape to end it. Hiding the tab also stops capture. Stopping playback cannot undo a message or a draft already submitted. The corner button enlarges the character.
-3. Try `Remember the website is called Moon.` then `What is the website called?` The model can answer only if its provider is allowed to see project notes. Next try `Draft three acceptance tests for Moon.` Open **Review saved draft** to inspect it. `What are you working on today?` checks the actual project queue. Only explicit commands save notes or create drafts. Everything else is conversational. Everyday Arabic such as `اكتب لي مسودة`, `افتكر إن` and `بتعمل إيه` works too, and a question such as `تذكر اسم الموقع؟` is never saved as a note.
-4. The studio starts in **عربي** and remembers the language you choose. Click **Test voice** below the microphone to hear a sample without sending a message, using the microphone or creating a chat entry. The first Arabic playback loads the voice on the CPU. Choose **EN** for English input and speech through an installed [local browser voice](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesisVoice/localService). **Listen** replays an existing reply. Without WebGL the studio shows a still portrait.
-5. Use **Workspace** for the Arabic project and review screens. The project menu switches the studio history.
+Everything happens on one page, in Arabic:
+
+- **The conversation**, on the right, holds his steps with their reasons, his questions and your replies. There is one text box. Its label says what it does now: start work, guide, answer or correct. If the situation changes while you write, your text stays and is not sent until you confirm it.
+- **His screen** fills the rest. It shows what matters now: what is missing in the setup, the page that he sees, the exact form that waits for your approval, or the result.
+- **الكلام** in the header switches to the 3D character. Press the microphone button, speak, and pause to send. Recording stops after 28 seconds. **محادثة مستمرة** reopens the microphone after each spoken reply until you press Stop or Escape, or leave. Work in the browser continues meanwhile.
+- **شغله** and **الإعدادات** open a panel over the page with missions, lessons, drafts, projects, notes, the log and every setting. An address such as `/admin/` opens its panel too. Settings that need a recent sign-in go to Idenplane and come back.
+
+In the talking mode, try `Remember the website is called Moon.` then `What is the website called?` The model can answer only if its provider is allowed to see project notes. `Draft three acceptance tests for Moon.` creates a draft to review. Only explicit commands save notes or create drafts. Everyday Arabic such as `اكتب لي مسودة`, `افتكر إن` and `بتعمل إيه` works too, and a question such as `تذكر اسم الموقع؟` is never saved as a note. The line above the chat holds the project, model and language.
 
 ### Voices
 
@@ -40,13 +43,13 @@ The character blinks and uses approximate speech movements driven by text and br
 
 ## AI models
 
-No model is built in. Open **Manage AI models** in Activity, or [`/admin/`](http://127.0.0.1:18080/admin/):
+No model is built in. Open **الإعدادات**, then **الموديلات**:
 
 1. Add Anthropic or any OpenAI-compatible service with its API key. In development you can use your [own subscription](#subscriptions-in-development) instead.
 2. Add a model, test it, then enable both the model and the provider.
 3. Under **الموديل المستخدم**, choose the model for chat, the model for drafts and an optional fallback for each.
 
-Changes apply to the next message, without a restart. The selector above the character can override both choices with any enabled model. A label beside each reply names the model that wrote it.
+Changes apply to the next message, without a restart. The model choice above the chat can override both choices with any enabled model. A label beside each reply names the model that wrote it.
 
 ### What a model receives
 
@@ -90,10 +93,10 @@ Nasaq has its own browser and can work in a practice freelance marketplace, sign
 
 1. Start the simulator, a separate program that listens on `http://127.0.0.1:8200`.
 2. At `/admin/browser/`, choose a model, enter the simulator account, describe your skills, prices and time, and enable the browser.
-3. At `/work/`, write a goal and follow each step with a picture of the page.
+3. On the main page, write a goal and follow each step with a picture of the page.
 
 - It reads, follows links and types by itself. Any button that submits a form which changes data waits for you, and you see exactly what it sends. If the page changes before it is sent, nothing is sent and it asks again.
-- When you correct it or answer a question, the text can be kept as a lesson. Later missions receive your lessons, and you can retire them at `/work/`.
+- When you correct it or answer a question, tick **افتكرها للمرات الجاية** to keep a lesson, and word it as a general rule. Later missions receive your lessons, and you can remove them under **شغله**.
 - The browser is Chromium in the `browser` container, separate from your own browser, sign-ins and files. It resolves only the simulator's address and drops any data-changing request you did not approve. Its profile is emptied before each mission.
 - The model receives the text of the pages, what you wrote about yourself, your lessons and the mission's steps. It does not receive the account password, which is encrypted in the database, or your project notes.
 - Each step is one model call. Each mission has a limit for steps and for cost. The cost limit cannot count models without a price, including subscriptions.
@@ -107,7 +110,7 @@ Nasaq has its own browser and can work in a practice freelance marketplace, sign
 
 ## مساحة العمل المحلية
 
-نسخة لمشغّل واحد من [المخطط التقني](digital-human-technical-blueprint.md). يستخدم الاستوديو الموديل الذي يختاره المالك من صفحة «البروفايدرز». تُرسَل الرسالة أو نص التسجيل وسياق المحادثة إلى هذا الموديل. تبقى مشاركة ملاحظات المشروع معطلة افتراضيًا. تستخدم طلبات لوحة العمل العربية قوالب محلية للتوثيق واختبارات القبول.
+نسخة لمشغّل واحد من [المخطط التقني](digital-human-technical-blueprint.md). يستخدم الاستوديو الموديل الذي يختاره المالك من الإعدادات، «الموديلات». تُرسَل الرسالة أو نص التسجيل وسياق المحادثة إلى هذا الموديل. تبقى مشاركة ملاحظات المشروع معطلة افتراضيًا. تستخدم طلبات لوحة العمل العربية قوالب محلية للتوثيق واختبارات القبول.
 
 ## التشغيل في Windows
 
@@ -118,22 +121,22 @@ Nasaq has its own browser and can work in a practice freelance marketplace, sign
 Get-Content -Raw .\.local\owner_password
 ```
 
-افتح [مساحة العمل](http://127.0.0.1:18080/) واضغط «Sign in with Idenplane»، ثم ادخل باسم `owner` وكلمة المرور. تُنشأ بيانات الدخول عند التهيئة الأولى. لا تشارك محتويات `.local` أو تضعها في Git. لا تعدّل الملفات يدويًا لتغيير كلمات المرور، فالحسابات القائمة لا تُعاد تهيئتها عند التشغيل. غيّر كلمة المرور من «حسابي» أعلى الصفحة، وعندها تتوقف كلمة المرور الأولية عن العمل.
+افتح [مساحة العمل](http://127.0.0.1:18080/) واضغط «Sign in with Idenplane»، ثم ادخل باسم `owner` وكلمة المرور. تُنشأ بيانات الدخول عند التهيئة الأولى. لا تشارك محتويات `.local` أو تضعها في Git. لا تعدّل الملفات يدويًا لتغيير كلمات المرور، فالحسابات القائمة لا تُعاد تهيئتها عند التشغيل. غيّر كلمة المرور من «حسابك» أعلى الصفحة، وعندها تتوقف كلمة المرور الأولية عن العمل.
 
 للتشغيل على Linux من مجلد المشروع استخدم الأوامر التالية.
 
 ```bash
 python3 ops/setup_secrets.py
 python3 ops/models.py
-docker compose build web
-docker compose up -d --no-build --wait web worker
+docker compose build web browser
+docker compose up -d --no-build --wait web worker browser
 ```
 
 ## تجربة قصيرة
 
-1. اختر «المشاريع والذاكرة» وأضف مشروعًا باسم «تجربة التثبيت».
+1. افتح «شغله»، ثم «المشاريع والملاحظات» وأضف مشروعًا باسم «تجربة التثبيت».
 2. أضف معلومة «بيئة الاختبار Ubuntu» واربطها بمصدر «مواصفات التجربة».
-3. اختر «طلب جديد» ثم «توثيق البرمجيات»، واستخدم المرجع `demo-01` والوصف «أحتاج خطوات تثبيت حزمة واختبار نجاحها».
+3. من «شغله»، «المسودات» اختر «طلب جديد» ثم «توثيق البرمجيات»، واستخدم المرجع `demo-01` والوصف «أحتاج خطوات تثبيت حزمة واختبار نجاحها».
 4. يراجع العامل الطابور كل ثلاث ثوانٍ عند الخمول. تظهر المسودة ومراجعها في صفحة الطلب. افتح «تحرير المسودة» واحفظ تعديلًا قبل اعتماده.
 5. أضف معلومة جديدة من صفحة المشروع قبل قبول المسودة. يمنع التطبيق اعتماد النسخة القديمة ويتيح إعداد نسخة جديدة. احفظ أي تعديلات مهمة قبل إعادة الإعداد. تُعاد كتابة مسودات الاستوديو بموديل المسودات المختار حاليًا. تستخدم طلبات لوحة العمل القالب المحلي.
 6. راجع «سجل النشاط». الاعتماد داخلي ونهائي لهذه النسخة. لا يرسل رسالة أو ينشئ التزامًا. لتجربة طلب مختلف استخدم مرجعًا آخر.
@@ -167,7 +170,7 @@ docker compose stop
 
 ### البروفايدرز والبيئة
 
-من صفحة «البروفايدرز» على `/admin/` تضيف Anthropic أو أي خدمة متوافقة مع OpenAI، أو اشتراكك في Claude أو ChatGPT أثناء التطوير، وتحفظ المفتاح إن لزم، وتجلب موديلاتها وتختبرها وتضبط أسعارها، ثم تفعّلها أو تعطّلها. ومن «الموديل المستخدم» تختار موديل المحادثة وموديل المسودات والبديل لكل منهما. يسري الاختيار من الرسالة التالية.
+من الإعدادات، «الموديلات» على `/admin/` تضيف Anthropic أو أي خدمة متوافقة مع OpenAI، أو اشتراكك في Claude أو ChatGPT أثناء التطوير، وتحفظ المفتاح إن لزم، وتجلب موديلاتها وتختبرها وتضبط أسعارها، ثم تفعّلها أو تعطّلها. ومن «الموديل المستخدم» تختار موديل المحادثة وموديل المسودات والبديل لكل منهما. يسري الاختيار من الرسالة التالية.
 
 - تطلب شاشات الإضافة والتعديل تسجيل دخول لم يمر عليه 10 دقائق، وإلا أعادتك إلى Idenplane.
 - اختبار الموديل نداء حقيقي قد يحاسبك عليه البروفايدر. تعرض صفحة «الاستهلاك» رموز كل نداء وتكلفته دون نصه.
@@ -197,10 +200,10 @@ docker compose stop
 
 1. شغّل الـ simulator، وهو برنامج منفصل على `http://127.0.0.1:8200`.
 2. من `/admin/browser/` اختر الموديل، واكتب حساب الموقع ومهاراتك وأسعارك ووقتك، ثم فعّل المتصفح.
-3. من «الشغل» على `/work/` اكتب الهدف وتابع كل خطوة مع صورة الصفحة.
+3. من الصفحة الرئيسية اكتب الهدف وتابع كل خطوة مع صورة الصفحة.
 
 - يقرأ ويفتح الروابط ويكتب في الخانات وحده. أي زر يرسل نموذجًا يغيّر بيانات ينتظر موافقتك، وترى ما سيُرسل بالضبط. إذا تغيّرت الصفحة قبل الإرسال لا يُرسل شيء، ويطلب موافقتك من جديد.
-- عندما تصحح له أو تجيب عن سؤال، يمكن حفظ كلامك كدرس يصل إلى المهام التالية. تستبعد الدروس من `/work/`.
+- عندما تصحح له أو تجيب عن سؤال، علّم على «افتكرها للمرات الجاية» لتحفظ درسًا، واكتبه كقاعدة عامة. يصل إلى المهام التالية، وتشيله من «شغله».
 - المتصفح هو Chromium في حاوية `browser` منفصلة عن متصفحك وحساباتك وملفاتك. لا يعرف إلا عنوان الـ simulator، ويُسقط أي طلب يغيّر بيانات لم توافق عليه. يبدأ كل مهمة بملف تصفح فارغ.
 - يصل إلى الموديل نص الصفحات وما كتبته عن نفسك والدروس وخطوات المهمة. لا تصل إليه كلمة مرور الموقع، وهي مشفّرة في القاعدة، ولا ملاحظات المشاريع.
 - كل خطوة نداء واحد للموديل. لكل مهمة حد للخطوات وللتكلفة، ولا يحسب حد التكلفة الموديلات التي ليس لها سعر، ومنها الاشتراكات.
@@ -243,7 +246,8 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 | `desk/adapters.py` و`desk/gateway.py` | الاتصال بالبروفايدرز وتوحيد الردود والأخطاء وتسجيل الاستهلاك |
 | `desk/markup.py` | تنسيق نص الموديلات دون HTML أو روابط أو صور فعالة |
 | `desk/delegation.py` | تخطيط الطلب وتنفيذ خطواته وجمع نتائجها |
-| `desk/missions.py` و`desk/work.py` | خطوات المهمة في المتصفح والموافقات والدروس، وشاشاتها |
+| `desk/work.py` و`desk_*.html` و`app.js` | الصفحة الواحدة: الحالة الحية وقرارات المالك واللوحة الجانبية |
+| `desk/missions.py` | خطوات المهمة في المتصفح والموافقات والدروس |
 | `desk/browser.py` و`ops/browser/` | الاتصال بالمتصفح، وحاويته المعزولة وقواعد منع الإرسال |
 | `desk/team.py` | الـ Agents وإعدادات الـ Orchestrator وقاعدة الخصوصية بينهم |
 | `desk/usage.py` | حجز التكلفة وحد الصرف الشهري وملخص الاستهلاك |
