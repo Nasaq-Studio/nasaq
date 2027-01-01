@@ -4,6 +4,29 @@
 <a href="{% url 'projects' %}">→ كل المشاريع</a>
 <div class="line"><h1>{% if project %}{{ project }}{% else %}الملاحظات العامة{% endif %}</h1>{% if project %}<a class="button" href="{% url 'new' %}?project={{ project.pk }}">＋ طلب جديد</a>{% endif %}</div>
 <p>{% if project %}يستخدمها {{ identity.name_ar }} في هذا المشروع فقط.{% else %}يستخدمها {{ identity.name_ar }} في كل المشاريع. أي تغيير هنا يلزم إعادة إعداد المسودات المنتظرة في كل المشاريع.{% endif %} لا تصل إلا إلى البروفايدرز التي سمحت لها بالملاحظات.</p>
+{% if suggested %}
+<section class="panel" id="suggestions">
+  <h2>اقتراحات تنتظر رأيك · {{ suggested|length }}</h2>
+  <p>لا يستخدمها {{ identity.name_ar }} قبل أن تحفظها. راجع النص، فقد يخطئ الموديل في فهم رسالتك.</p>
+  {% for item in suggested %}
+  <div class="row note-row">
+    <strong dir="auto">{{ item.body }}</strong>
+    <small>رسالتك · <bdi>{{ item.turn.created_at|date:"Y-m-d" }}</bdi></small>
+    <div class="reply" dir="auto">{{ item.turn.prompt }}</div>
+    <form method="post" action="{% url 'suggestion' item.pk %}" class="decisions">{% csrf_token %}
+      <button class="link" name="action" value="save">احفظ</button>
+      <button class="link danger" name="action" value="ignore">تجاهل</button>
+    </form>
+    <details><summary>عدّل ثم احفظ</summary>
+      <form method="post" action="{% url 'suggestion' item.pk %}">{% csrf_token %}
+        <label for="suggestion-{{ item.pk }}">الملاحظة</label><textarea id="suggestion-{{ item.pk }}" name="body" rows="3" maxlength="360" required dir="auto">{{ item.body }}</textarea>
+        <button name="action" value="save">احفظ النص المعدّل</button>
+      </form>
+    </details>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 <div class="columns">
   <section class="panel">
     <div class="line"><h2>الملاحظات · {{ total }}</h2>
@@ -31,6 +54,8 @@
   </section>
   <aside>
     <section class="panel"><h2>إضافة ملاحظة</h2><p>تجنّب الأسرار والبيانات الشخصية.</p>{% include "form.html" with submit="حفظ الملاحظة" %}</section>
+    {% if project %}<section class="panel"><div class="line"><h2>اقتراح الملاحظات</h2><span class="tag {% if suggester.enabled %}accepted{% endif %}">{% if suggester.enabled %}مفعّل{% else %}معطّل{% endif %}</span></div>
+      <p>يقترح ملاحظات من رسائلك، ولا يحفظ شيئًا دون موافقتك. <a href="{% url 'suggester' %}">الإعدادات</a></p></section>{% endif %}
     <section class="panel">
       <h2>ما يصل إلى الموديل</h2>
       {% if waiting %}<p>الملاحظات أكبر من مساحة الطلب. تصل المثبّتة أولًا، ثم الأقرب لكلمات الرسالة، ثم الأحدث.</p>

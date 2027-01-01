@@ -639,6 +639,8 @@ async function refresh() {
     checked = true;
     state.ready = Boolean(chatModel());
     for (const key of ['queued', 'review', 'memory']) $(key).textContent = info[key];
+    $('suggested').hidden = !info.suggested;
+    $('suggested').textContent = `Suggested notes to review: ${info.suggested} ↗`;
     $('activityStatus').textContent =
       (info.paused
         ? 'Worker paused'

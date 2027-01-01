@@ -16,6 +16,10 @@
     {% if use.usable %}<span class="tag accepted">يعمل</span>{% elif use.route %}<span class="tag failed">الموديل معطّل</span>{% else %}<span class="tag review">غير محدد</span>{% endif %}
   </div>
   {% endfor %}
+  <a class="row line" href="{% url 'suggester' %}">
+    <span><strong>اقتراح الملاحظات</strong><small>{% if suggester.primary %}<bdi>{{ suggester.primary.title }}</bdi>{% else %}لم تختر موديلًا بعد{% endif %}</small></span>
+    {% if not suggester.enabled %}<span class="tag">معطّل</span>{% elif not suggester_usable %}<span class="tag failed">الموديل معطّل</span>{% elif suggester.error %}<span class="tag failed">فشل آخر فحص</span>{% else %}<span class="tag accepted">يعمل</span>{% endif %}
+  </a>
   {% if not can_choose %}<p>لتختار موديلًا، فعّل بروفايدر وموديلًا واحدًا على الأقل.</p>{% endif %}
 </section>
 <section class="panel providers">

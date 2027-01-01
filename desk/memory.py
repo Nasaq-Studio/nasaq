@@ -32,6 +32,11 @@ def _plain(text):
     return normalize(text)[0].lower()
 
 
+def same(text):
+    """Equal for two notes that differ only in spelling or punctuation."""
+    return " ".join(re.findall(r"\w+", _plain(text)))
+
+
 def _pieces(text):
     """Overlapping groups of three letters, so that word endings matter less."""
     words = (_PREFIX.sub("", word) for word in re.findall(r"\w+", _plain(text)))

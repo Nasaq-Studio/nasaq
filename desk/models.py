@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 
 class Runtime(models.Model):
@@ -19,6 +20,8 @@ class Project(models.Model):
     memory_version = models.PositiveIntegerField(default=0)
     # Chat recorded before this memory version may repeat a retired fact.
     context_version = models.PositiveIntegerField(default=0)
+    # The last turn that was read to suggest notes. See suggestions.py.
+    scanned_turn = models.PositiveBigIntegerField(default=0)
 
     def __str__(self):
         return self.name
@@ -369,6 +372,7 @@ class Call(models.Model):
         ("agent", "مهمة Agent"),
         ("plan", "الـ Orchestrator"),
         ("combine", "تجميع النتائج"),
+        ("suggest", "اقتراح الملاحظات"),
     ]
 
     model = models.ForeignKey(
@@ -392,6 +396,53 @@ class Call(models.Model):
     class Meta:
         ordering = ["-pk"]
         indexes = [models.Index(fields=["model", "created_at"])]
+
+
+class Suggester(models.Model):
+    """The one model that suggests notes, and how its last reading went."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    primary = models.ForeignKey(
+        ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    enabled = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True)
+    retry_at = models.DateTimeField(null=True)
+    error = models.CharField(max_length=20, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(id=1), name="single_suggester"),
+            models.CheckConstraint(
+                condition=Q(enabled=False) | Q(primary__isnull=False),
+                name="enabled_suggester_has_a_model",
+            ),
+        ]
+
+
+class Suggestion(models.Model):
+    """A possible note. Models never receive it unless the owner saves it."""
+
+    class State(models.TextChoices):
+        WAITING = "waiting", "بانتظار المراجعة"
+        SAVED = "saved", "محفوظ"
+        IGNORED = "ignored", "متجاهَل"
+
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE, related_name="suggestions"
+    )
+    turn = models.ForeignKey(Turn, on_delete=models.CASCADE, related_name="+")
+    body = models.CharField(max_length=360)
+    state = models.CharField(max_length=12, choices=State, default=State.WAITING)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+        indexes = [models.Index(fields=["project", "state"])]
+
+    @property
+    def source(self):
+        return f"رسالتك يوم {timezone.localdate(self.turn.created_at)}"
 
 
 class Persona(models.Model):
@@ -455,6 +506,7 @@ class Event(models.Model):
         CANCELLED = "cancelled", "إلغاء عمل الفريق"
         ORCHESTRATOR_CHANGED = "orchestrator_changed", "تعديل الـ Orchestrator"
         PERSONA_PUBLISHED = "persona_published", "نشر شخصية"
+        SUGGESTER_CHANGED = "suggester_changed", "تعديل اقتراح الملاحظات"
 
     kind = models.CharField(max_length=20, choices=Kind)
     actor = models.ForeignKey(

@@ -18,7 +18,16 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import gateway, identity, inference, providers, services, team, usage
+from . import (
+    gateway,
+    identity,
+    inference,
+    providers,
+    services,
+    suggestions,
+    team,
+    usage,
+)
 from .adapters import ProviderError
 from .errors import ERRORS, describe
 from .forms import (
@@ -33,6 +42,7 @@ from .forms import (
     PersonaTrialForm,
     ProviderForm,
     RouteForm,
+    SuggesterForm,
     TaskForm,
     to_usd,
 )
@@ -117,6 +127,7 @@ def index(request):
             row.capped = row.spent >= row.monthly_limit
             row.near_cap = row.spent * 100 >= row.monthly_limit * 80
     chosen = providers.routes()
+    suggester = suggestions.settings()
     uses = [
         {
             "label": purpose.label,
@@ -130,6 +141,10 @@ def index(request):
         "portal.html",
         rows=rows,
         uses=uses,
+        suggester=suggester,
+        suggester_usable=bool(
+            suggester.primary and providers.usable(suggester.primary)
+        ),
         can_choose=bool(providers.usable_models()),
     )
 
@@ -394,6 +409,34 @@ def persona_page(request):
         tried_with=entry.title if entry else "",
         problem=trouble,
         versions=Persona.objects.exclude(pk=latest.pk)[:20],
+    )
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def suggester_page(request):
+    row = suggestions.settings()
+    form = SuggesterForm(
+        request.POST or None,
+        entries=providers.usable_models(),
+        current=row.primary,
+        initial={"primary": row.primary_id, "enabled": row.enabled},
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            suggestions.save_settings(request.user, **form.cleaned_data)
+        except services.Conflict as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "حُفظت إعدادات اقتراح الملاحظات.")
+            return redirect("suggester")
+    return portal_page(
+        request,
+        "suggest.html",
+        form=form,
+        row=row,
+        usable=bool(row.primary and providers.usable(row.primary)),
+        problem=describe(row.error, row.primary.provider if row.primary else None),
     )
 
 
