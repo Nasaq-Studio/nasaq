@@ -175,9 +175,28 @@ docker compose up -d --build --wait
 
 - Set the names before the first start. The sign-in service reads its file once, for an empty database.
 - Only API keys work here. Subscriptions are for development, and the app refuses to start with one enabled. Each model needs its prices.
-- The browser works there too, without practice sites. It needs about 1 GB of memory. We have not tested it on a public server.
+- The browser works there too, without practice sites. It needs about 1 GB of memory.
 - The Idenplane console is not public. Its API answers on the server itself at `127.0.0.1:18082`, which you can reach through an SSH tunnel.
 - This was tested on one computer with a local certificate, not yet on a public server.
+
+### Moving from your computer to the server
+
+Make `.env` and run the two Python scripts as above, but do not start it yet. On your computer, pause him and wait for the next backup, or make one. Then copy two files to the server:
+
+- `.local/provider_key`, over the new one. It opens the saved passwords and API keys.
+- The newest `nasaq` file from `.local/backups`, as `.local/backups/move.dump`.
+
+```bash
+docker compose build
+docker compose up -d --wait db
+docker compose exec -T db pg_restore -U postgres -d nasaq --clean --if-exists --exit-on-error < .local/backups/move.dump
+docker compose run --rm init sh -c "python manage.py migrate --noinput && python manage.py moved"
+docker compose up -d --wait
+```
+
+`moved` turns off the subscriptions, local models and practice sites, which a server cannot use. Add an API key in the settings and choose its model for each job.
+
+The sign-in starts fresh, because it belongs to its address: sign in as `owner` with the server's own `.local/owner_password`. Do not copy the `auth` backup. Stop him on your computer first, or both copies will do the same work.
 
 ## Implementation and assets
 
@@ -311,6 +330,13 @@ docker compose stop
 uvx ruff check .
 uvx ruff format --check .
 docker compose exec web python manage.py makemigrations --check --dry-run
+```
+
+المتصفح له اختباراته بمتصفح Chromium حقيقي على صفحات صغيرة، وكل منها يسجّل الدخول بطريقة مختلفة:
+
+```bash
+docker build -t nasaq-browser:test ops/browser
+docker run --rm --init --network none --tmpfs /tmp -v "$PWD/ops/browser/test_server.py:/app/test_server.py:ro" nasaq-browser:test python test_server.py
 ```
 
 يشغّل GitHub هذه الفحوص كلها على كل Pull Request (`.github/workflows/tests.yml`)، ومعها مقارنة ملفات JavaScript المبنية بمصدرها. يستخدم الاختبار قاعدة PostgreSQL مؤقتة منفصلة على شبكة اختبار. يشمل التزامن وعزل ذاكرة المشاريع وحماية المراجعة القديمة وفشل التوليد واستعادة المسار بعد الإيقاف، مع اختبار للواجهات عبر عميل Django. الاختبارات الآلية لا تقيس جودة الصياغة أو جدواها التجارية.

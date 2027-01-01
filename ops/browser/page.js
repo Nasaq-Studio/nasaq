@@ -13,6 +13,15 @@
   };
   const name = (element) =>
     clean(element.labels?.[0]?.innerText || element.getAttribute("aria-label") || element.placeholder || element.name);
+  // One with only an icon is known by what the page says about it, and then by its address.
+  const words = (element) => {
+    const picture = element.querySelector("img[alt]:not([alt=''])")?.alt || element.querySelector("svg title")?.textContent;
+    const where = element.href && element.getAttribute("href").split(/[?#]/)[0].split("/").filter(Boolean).pop();
+    const found = [element.innerText, element.value, element.getAttribute("aria-label"), element.title, picture, element.name, element.id, where];
+    return found.map((text) => clean(String(text ?? ""))).find(Boolean) || "";
+  };
+  // Scripts make buttons and fields of other elements too.
+  const ROLE = { button: "button", link: "link", menuitem: "button", tab: "button", option: "button", switch: "button" };
   const field = (element) => {
     const type = element.type;
     if (["hidden", "password"].includes(type)) return;
@@ -45,10 +54,14 @@
     }
     if (BLOCK.test(tag)) lines.push("");
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag)) {
-      if (["submit", "button", "image", "reset"].includes(node.type)) add(` ${number(node)} button ${quote(node.value)}`);
+      if (["submit", "button", "image", "reset"].includes(node.type)) add(` ${number(node)} button ${quote(words(node))}`);
       else field(node);
-    } else if (tag === "BUTTON" || tag === "SUMMARY") add(` ${number(node)} button ${quote(node.innerText)} `);
-    else if (tag === "A" && node.href) add(` ${number(node)} link ${quote(node.innerText)} `);
+    } else if (tag === "BUTTON" || tag === "SUMMARY") add(` ${number(node)} button ${quote(words(node))}${node.disabled ? " (off)" : ""} `);
+    else if (tag === "A" && node.href) add(` ${number(node)} link ${quote(words(node))} `);
+    else if (node.isContentEditable) add(` ${number(node)} field ${quote(node.getAttribute("aria-label") || node.dataset.placeholder)} = ${JSON.stringify(node.innerText.trim())}`);
+    else if (ROLE[node.getAttribute("role")] && !node.querySelector("a[href],button,input,select,textarea")) {
+      add(` ${number(node)} ${ROLE[node.getAttribute("role")]} ${quote(words(node))} `);
+    }
     else {
       if (/^H[1-4]$/.test(tag)) add("# ");
       for (const child of node.childNodes) walk(child);
