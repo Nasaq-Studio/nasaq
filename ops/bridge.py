@@ -1,4 +1,4 @@
-"""Answer text requests with the owner's Claude Code and Codex subscriptions.
+"""Answer text requests, and draw, with the owner's Claude Code and Codex subscriptions.
 
 For development on the owner's computer only. The containers cannot use the sign-ins
 stored on this computer, so this small service runs the official programs for them.
@@ -7,6 +7,8 @@ It never reads the sign-in files and never logs message text.
     python ops/bridge.py start | stop | status | run
 """
 
+import base64
+import binascii
 import hmac
 import json
 import logging
@@ -21,13 +23,18 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock, Thread, Timer
+from threading import BoundedSemaphore, Lock, Thread, Timer
+from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[1] / ".local"
 HOST, PORT = "127.0.0.1", 18081
 MAX_REQUEST = 100_000
 MAX_OUTPUT = 4_000_000
 MAX_SECONDS = 120
+# A drawing carries pictures both ways, and takes longer.
+MAX_DRAW_REQUEST = 12_000_000
+MAX_DRAW_SECONDS = 400
+MAX_PICTURE = 12_000_000
 WINDOWS = os.name == "nt"
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,119}")
 log = logging.getLogger("bridge")
@@ -48,6 +55,10 @@ CODEX_OFF = (
     *("skill_mcp_dependency_install", "shell_snapshot", "model_catalog_lookup"),
     "in_app_local_automation",
 )
+# The only tools for a drawing. The image tool is called from inside code mode, which
+# has no shell here and a read-only sandbox.
+CODEX_DRAW = ("image_generation", "code_mode_host")
+PICTURES = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpg", b"RIFF": "webp"}
 STATUS = {401: "auth", 402: "quota", 403: "auth", 408: "timeout", 429: "rate_limited"}
 
 
@@ -79,14 +90,16 @@ def claude_command(model, folder):
     ]
 
 
-def codex_command(model, folder):
+def codex_command(model, folder, tools=()):
+    off = [feature for feature in CODEX_OFF if feature not in tools]
     return [
         *program("codex"),
         *("exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules"),
         *("--skip-git-repo-check", "--sandbox", "read-only", "--web-search"),
         *("disabled", "--no-subagents", "--no-read-memories"),
         *("-c", 'approval_policy="never"'),
-        *(part for feature in CODEX_OFF for part in ("--disable", feature)),
+        *(part for feature in off for part in ("--disable", feature)),
+        *(part for feature in tools for part in ("--enable", feature)),
         *("--cd", str(folder / "empty"), "--model", model, "-"),
     ]
 
@@ -149,6 +162,8 @@ class Claude:
 class Codex:
     """Read Codex events. Any item other than text rejects the whole answer."""
 
+    tools = ()
+
     def __init__(self):
         self.text = ""
         self.usage = None
@@ -158,7 +173,10 @@ class Codex:
         kind = event.get("type", "")
         if kind.startswith("item."):
             item = event["item"]
-            if item["type"] not in ("agent_message", "reasoning", "error"):
+            allowed = item["type"] in ("agent_message", "reasoning", "error") or (
+                item["type"] == "tool_call" and item.get("tool") in self.tools
+            )
+            if not allowed:
                 raise Failure("tool_use")
             if item["type"] == "agent_message" and kind == "item.completed":
                 self.text = item["text"]  # The last message is the final answer.
@@ -178,6 +196,38 @@ class Codex:
             "input_tokens": self.usage.get("input_tokens"),
             "output_tokens": self.usage.get("output_tokens"),
         }
+
+
+class Drawing(Codex):
+    """Codex keeps each picture in a folder named after the conversation."""
+
+    tools = ("exec", "image_generation")
+
+    def __init__(self):
+        super().__init__()
+        self.folder = None
+
+    def read(self, event):
+        if event.get("type") == "thread.started":
+            home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+            # A checked name, because this folder is deleted afterwards.
+            self.folder = home / "generated_images" / str(UUID(event["thread_id"]))
+        super().read(event)
+
+    def finish(self):
+        reply = super().finish()
+        pictures = sorted(
+            self.folder.glob("*.png") if self.folder else (),
+            key=lambda path: path.stat().st_mtime,
+        )
+        if not pictures or pictures[-1].stat().st_size > MAX_PICTURE:
+            raise Failure("no_image")
+        reply["image"] = base64.b64encode(pictures[-1].read_bytes()).decode()
+        return reply
+
+    def clean(self):
+        if self.folder and self.folder.is_dir():
+            shutil.rmtree(self.folder, ignore_errors=True)
 
 
 def classify(message):
@@ -309,6 +359,52 @@ def generate(request):
             return execute(command, prompt, reader(), seconds, folder / "empty", errors)
 
 
+def draw(request):
+    """Change one picture with the help of others. Only Codex can do this."""
+    model, prompt = request.get("model"), request.get("prompt")
+    images, seconds = request.get("images"), request.get("timeout")
+    if (
+        request.get("kind") != "codex_cli"
+        or not isinstance(model, str)
+        or not MODEL.fullmatch(model)
+        or not isinstance(prompt, str)
+        or not prompt.strip()
+        or not isinstance(images, list)
+        or not 1 <= len(images) <= 4
+        or type(seconds) not in (int, float)
+        or not 0 < seconds <= MAX_DRAW_SECONDS
+    ):
+        raise Failure("invalid_request")
+    with tempfile.TemporaryDirectory(
+        prefix="nasaq-bridge-", ignore_cleanup_errors=True
+    ) as name:
+        folder = Path(name)
+        (folder / "empty").mkdir()
+        lines, attached = [], []
+        for number, image in enumerate(images, 1):
+            try:
+                data = base64.b64decode(image, validate=True)
+            except (TypeError, ValueError, binascii.Error):
+                raise Failure("invalid_request") from None
+            ending = next((e for m, e in PICTURES.items() if data.startswith(m)), None)
+            if ending is None:
+                raise Failure("invalid_request")
+            path = folder / f"{number}.{ending}"
+            path.write_bytes(data)
+            lines.append(f"Image {number} is the file {path}")
+            attached += ["--image", str(path)]
+        text = "\n".join([*lines, "", prompt])
+        command = codex_command(model, folder, CODEX_DRAW)
+        place = command.index("--cd")  # A later place would also take in the "-".
+        command[place:place] = attached
+        reader = Drawing()
+        with (folder / "errors.txt").open("w+b") as errors:
+            try:
+                return execute(command, text, reader, seconds, folder / "empty", errors)
+            finally:
+                reader.clean()
+
+
 def list_models(kind):
     if kind == "claude_cli":
         program("claude")
@@ -338,6 +434,7 @@ def token():
 class Handler(BaseHTTPRequestHandler):
     timeout = 10
     one_at_a_time = Lock()
+    drawings = BoundedSemaphore(2)
 
     def answer(self, status, data):
         body = json.dumps(data).encode()
@@ -369,11 +466,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/stop":
             self.answer(200, {"ok": True})
             return Thread(target=self.server.shutdown).start()
-        if self.path != "/generate":
+        drawing = self.path == "/draw"
+        if not drawing and self.path != "/generate":
             return self.answer(404, {"error": "invalid_request"})
         try:
             size = int(self.headers.get("Content-Length", ""))
-            if not 0 < size <= MAX_REQUEST:
+            if not 0 < size <= (MAX_DRAW_REQUEST if drawing else MAX_REQUEST):
                 raise ValueError
             request = json.loads(self.rfile.read(size))
             if not isinstance(request, dict):
@@ -383,12 +481,13 @@ class Handler(BaseHTTPRequestHandler):
 
         def call():
             # A short wait lets a chat message and a queued draft both succeed.
-            if not self.one_at_a_time.acquire(timeout=15):
+            turn = self.drawings if drawing else self.one_at_a_time
+            if not turn.acquire(timeout=15):
                 raise Failure("busy")
             try:
-                return generate(request)
+                return draw(request) if drawing else generate(request)
             finally:
-                self.one_at_a_time.release()
+                turn.release()
 
         self.attempt(call)
 

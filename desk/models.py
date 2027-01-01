@@ -510,6 +510,7 @@ class Call(models.Model):
         ("suggest", "اقتراح الملاحظات"),
         ("speak", "نطق الردود"),
         ("browse", "استخدام المتصفح"),
+        ("look", "رسم الشكل"),
     ]
 
     model = models.ForeignKey(
@@ -586,6 +587,47 @@ class Suggestion(models.Model):
         return f"رسالتك يوم {timezone.localdate(self.turn.created_at)}"
 
 
+class Look(models.Model):
+    """One appearance: a ready figure, or one painted from the owner's photo.
+
+    The worker asks the model for two pictures. The owner's browser then fits them to
+    the 3D figure and sends back the result, and the photos are deleted.
+    """
+
+    class State(models.TextChoices):
+        DRAWING = "drawing", "بيترسم"
+        FITTING = "fitting", "بيتركب على المجسم"
+        READY = "ready", "جاهز"
+        FAILED = "failed", "ماكملش"
+
+    base = models.CharField(max_length=40)
+    entry = models.ForeignKey(
+        ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    state = models.CharField(max_length=12, choices=State, default=State.DRAWING)
+    error = models.CharField(max_length=20, blank=True)
+    active = models.BooleanField(default=False)
+    photo = models.BinaryField(null=True)
+    close = models.BinaryField(null=True)  # The same photo, cut around the face.
+    head = models.BinaryField(null=True)
+    body = models.BinaryField(null=True)
+    shape = models.BinaryField(null=True)  # How far each point of the figure moves.
+    portrait = models.BinaryField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["active"], condition=Q(active=True), name="one_active_look"
+            ),
+            models.CheckConstraint(
+                condition=Q(active=False) | Q(state="ready"),
+                name="active_look_is_ready",
+            ),
+        ]
+
+
 class Persona(models.Model):
     """One published version of who the digital human is. Rows are never edited."""
 
@@ -653,6 +695,9 @@ class Event(models.Model):
         MISSION_STARTED = "mission_started", "بدء مهمة في المتصفح"
         MOVE_APPROVED = "move_approved", "موافقة على إرسال من المتصفح"
         MOVE_REFUSED = "move_refused", "رفض إرسال من المتصفح"
+        LOOK_ASKED = "look_asked", "طلب شكل من صورة"
+        LOOK_WORN = "look_worn", "تغيير الشكل"
+        LOOK_REMOVED = "look_removed", "حذف شكل وصورته"
 
     kind = models.CharField(max_length=20, choices=Kind)
     actor = models.ForeignKey(

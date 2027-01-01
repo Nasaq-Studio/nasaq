@@ -1,14 +1,17 @@
 <nav aria-label="شغله" data-group="work">
-  <a href="{% url 'work' %}">المهام والدروس</a>
-  <a href="{% url 'home' %}">المسودات</a>
-  <a href="{% url 'projects' %}">المشاريع والملاحظات</a>
-  <a href="{% url 'events' %}">السجل</a>
+  <b>شغله</b>
+  <a href="{% url 'work' %}" data-icon="box">المهام والدروس</a>
+  <a href="{% url 'home' %}" data-icon="doc">المسودات<i id="drafts" hidden></i></a>
+  <a href="{% url 'projects' %}" data-icon="folder">المشاريع والملاحظات</a>
+  <a href="{% url 'events' %}" data-icon="clock">السجل</a>
 </nav>
 <nav aria-label="الإعدادات" data-group="settings">
-  <a href="{% url 'operator' %}">المتصفح</a>
-  <a href="{% url 'portal' %}">الموديلات</a>
-  <a href="{% url 'persona' %}">الشخصية</a>
-  <a href="{% url 'voice' %}">الصوت</a>
-  <a href="{% url 'team' %}">الفريق</a>
-  <a href="{% url 'usage' %}">الاستهلاك</a>
+  <b>الإعدادات</b>
+  <a href="{% url 'look' %}" data-icon="camera">الشكل</a>
+  <a href="{% url 'persona' %}" data-icon="user">الشخصية</a>
+  <a href="{% url 'voice' %}" data-icon="audio">الصوت</a>
+  <a href="{% url 'operator' %}" data-icon="globe">المتصفح</a>
+  <a href="{% url 'portal' %}" data-icon="stack">الموديلات</a>
+  <a href="{% url 'team' %}" data-icon="team">الفريق</a>
+  <a href="{% url 'usage' %}" data-icon="chart">الاستهلاك</a>
 </nav>

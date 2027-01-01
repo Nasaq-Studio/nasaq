@@ -16,8 +16,9 @@ Everything happens on one page, in Arabic:
 
 - **The conversation**, on the right, holds his steps with their reasons, his questions and your replies. There is one text box. Its label says what it does now: start work, guide, answer or correct. If the situation changes while you write, your text stays and is not sent until you confirm it.
 - **His screen** fills the rest. It shows what matters now: what is missing in the setup, the page that he sees, the exact form that waits for your approval, or the result.
-- **الكلام** in the header switches to the 3D character. Press the microphone button, speak, and pause to send. Recording stops after 28 seconds. **محادثة مستمرة** reopens the microphone after each spoken reply until you press Stop or Escape, or leave. Work in the browser continues meanwhile.
+- **الكلام** in the header brings the 3D character closer. Press the microphone button, speak, and pause to send. Recording stops after 28 seconds. **محادثة مستمرة** reopens the microphone after each spoken reply until you press Stop or Escape, or leave. Work in the browser continues meanwhile.
 - **شغله** and **الإعدادات** open a panel over the page with missions, lessons, drafts, projects, notes, the log and every setting. An address such as `/admin/` opens its panel too. Settings that need a recent sign-in go to Idenplane and come back.
+- Ctrl+K searches the commands and pages. Your name, at the other end of the header, is used to greet you.
 
 In the talking mode, try `Remember the website is called Moon.` then `What is the website called?` The model can answer only if its provider is allowed to see project notes. `Draft three acceptance tests for Moon.` creates a draft to review. Only explicit commands save notes or create drafts. Everyday Arabic such as `اكتب لي مسودة`, `افتكر إن` and `بتعمل إيه` works too, and a question such as `تذكر اسم الموقع؟` is never saved as a note. The line above the chat holds the project, model and language.
 
@@ -40,6 +41,18 @@ The web container runs [Piper](https://github.com/OHF-Voice/piper1-gpl) with the
 The startup script verifies the roughly 63 MB voice and configuration files under `.local`. The [Piper runtime](https://pypi.org/project/piper-tts/1.9.3/) is GPL-3.0-or-later. Review the voice card and [training dataset](https://github.com/AliMokhammad/arabicttstrain/) separately before distributing a product.
 
 The character blinks and uses approximate speech movements driven by text and browser timing. It cannot see your camera or desktop. Recognition and model responses can be wrong. Verify the transcript and review drafts. The studio does not send mail, apply to real jobs, browse external sites, run generated commands or make payments.
+
+## His look
+
+Open **الإعدادات**, then **الشكل**. Choose one of the 12 ready figures, or have one made from your photo. The first figure is the default.
+
+A figure from a photo needs an enabled model that can draw: a Codex subscription in development, or an OpenAI API key.
+
+1. Choose a clear photo from the front. The browser finds the face on your computer and cuts the photo.
+2. Confirm that the photo is yours and that it may go to OpenAI. The worker sends it with the figure's texture maps, and OpenAI draws the head and the clothes. This took about a minute with a subscription.
+3. The page fits the drawings to the figure. Keep it open until then, or open it again later. The photo is then deleted from the database. The figure stays until you delete it.
+
+Only use a photo of yourself. The result resembles you but is not exact, especially from the side. Drawing counts towards your subscription's limits or your API bill, and it appears in **الاستهلاك**. The OpenAI API path is covered by tests with a substitute server, not by a real key.
 
 ## AI models
 
@@ -104,7 +117,8 @@ Nasaq has its own browser and can work in a practice freelance marketplace, sign
 
 ## Implementation and assets
 
-- `client/` contains the 3D rig, microphone and playback code. The web image uses the bundled `desk/static/room.js`. After changing JavaScript run `npm ci`, `npm run build`, then `.\start.ps1`. The model is [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/tree/0943055db6ec570bcef9f2c8b41c9e5467c808f9) Male Adult 04, rendered with [Three.js](https://github.com/mrdoob/three.js). MIT notices are in `desk/static/avatar/`.
+- `client/` contains the 3D rig, microphone and playback code. The web image uses the bundles `figure.js`, `room.js` and `look.js` in `desk/static/`. After changing JavaScript run `npm ci`, `npm run build`, then `.\start.ps1`. The figures are from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/tree/0943055db6ec570bcef9f2c8b41c9e5467c808f9), rendered with [Three.js](https://github.com/mrdoob/three.js). MIT notices are in `desk/static/avatar/`.
+- [MediaPipe Tasks Vision](https://www.npmjs.com/package/@mediapipe/tasks-vision) finds the face in a photo inside the browser. Its files and Apache 2.0 licence are in `desk/static/face/`. The library reports usage metrics to Google by default. `nasaq/middleware.py` sends a content security policy that lets pages connect only to this app, which blocks those reports.
 - `ops/models.py` verifies the downloads. [Multilingual Whisper base](https://huggingface.co/ggerganov/whisper.cpp) runs through [pywhispercpp](https://github.com/absadiki/pywhispercpp) in the web process. The app processes audio in memory. The text of completed exchanges stays in PostgreSQL.
 - `desk/studio.py` handles authenticated requests. `desk/commands.py` recognizes explicit requests. `desk/conversation.py` checks permissions and writes completed exchanges, notes and drafts. `desk/inference.py` picks the model and its fallback, and uses up to 12 recent exchanges since a note was last retired (four for a local model) and the notes that `desk/memory.py` selects. The page restores 40 exchanges. Retiring a note does not erase historical records. Keep sensitive data out of this single-owner development instance.
 
@@ -254,7 +268,8 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 | `desk/inference.py` | اختيار الموديل والبديل وما يصل إليهما من السياق، وتحويل الصوت إلى نص |
 | `desk/portal.py` | شاشات البروفايدرز والموديلات والفريق والشخصية وتأكيد الباسورد |
 | `desk/forms.py` و`desk/views.py` | التحقق من المدخلات ومسارات الويب |
-| `desk/templates/` و`desk/static/` | واجهة عربية بموارد محلية، مع ترخيص خط IBM Plex في `plex-license.txt` |
+| `desk/templates/` و`desk/static/` | واجهة عربية بموارد محلية، مع ترخيص الخطوط في `plex-license.txt` و`alexandria-license.txt` |
+| `desk/looks.py` و`desk/appearance.py` | الأشكال الجاهزة وعمل الشكل من الصورة |
 | `ops/bridge.py` | تشغيل Claude Code وCodex على الجهاز للرد من الاشتراك، في التطوير فقط |
 | `nasaq/` و`ops/` | الإعدادات وأسرار الخدمات وتهيئة PostgreSQL |
 

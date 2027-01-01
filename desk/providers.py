@@ -160,12 +160,42 @@ def usable(entry):
     )
 
 
+def only_draws(entry):
+    """OpenAI's image models cannot answer a message."""
+    return entry.identifier.startswith("gpt-image")
+
+
+def can_draw(entry):
+    """Whether it can paint the owner's appearance from a photo."""
+    provider = entry.provider
+    if provider.kind == Provider.Kind.CODEX_CLI:
+        return True
+    return only_draws(entry) and provider.kind == Provider.Kind.OPENAI_COMPATIBLE
+
+
 def usable_models():
     """Models that write text. voices.py offers the ones that speak."""
     rows = ModelEntry.objects.select_related("provider").order_by(
         "provider__name", "identifier"
     )
-    return [e for e in rows if usable(e) and not e.provider.is_speech]
+    return [
+        e for e in rows if usable(e) and not e.provider.is_speech and not only_draws(e)
+    ]
+
+
+def sleeping_painter():
+    """A model that could paint if the owner turned it on."""
+    rows = ModelEntry.objects.select_related("provider").order_by("pk")
+    return next(
+        (e for e in rows if can_draw(e) and not blocked_reason(e.provider)), None
+    )
+
+
+def drawing_models():
+    rows = ModelEntry.objects.select_related("provider").order_by(
+        "provider__name", "pk"
+    )
+    return [entry for entry in rows if can_draw(entry) and usable(entry)]
 
 
 def routes():
