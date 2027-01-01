@@ -36,7 +36,7 @@ The web container runs [Piper](https://github.com/OHF-Voice/piper1-gpl) with the
 
 The startup script verifies the roughly 63 MB voice and configuration files under `.local`. The [Piper runtime](https://pypi.org/project/piper-tts/1.9.3/) is GPL-3.0-or-later. Review the voice card and [training dataset](https://github.com/AliMokhammad/arabicttstrain/) separately before distributing a product.
 
-The character blinks and uses approximate speech movements driven by text and browser timing. It cannot see your camera or desktop. Recognition and model responses can be wrong. Verify the transcript and review drafts. The studio does not send mail, apply to jobs, browse external sites, run generated commands or make payments.
+The character blinks and uses approximate speech movements driven by text and browser timing. It cannot see your camera or desktop. Recognition and model responses can be wrong. Verify the transcript and review drafts. The studio does not send mail, apply to real jobs, browse external sites, run generated commands or make payments.
 
 ## AI models
 
@@ -83,6 +83,21 @@ Tested with Claude Code 2.1.358 and Codex 0.180.0. An update can change their op
 ### Upgrading from the built-in models
 
 The upgrade adds the former Qwen and DeepSeek choices as disabled providers if your chats used them. Until you enable and choose a model, chat and drafts do not answer. Qwen also needs `.\start.ps1 -LocalModel`, and DeepSeek needs its key entered again. The app no longer reads `.local/dl_key`. Existing chats and drafts keep their content and source labels. Back up the database first, because the previous version cannot use the upgraded database.
+
+## Work in a browser
+
+Nasaq has its own browser and can work in a practice freelance marketplace, signed in to its own account. It is for development only and opens no other site.
+
+1. Start the simulator, a separate program that listens on `http://127.0.0.1:8200`.
+2. At `/admin/browser/`, choose a model, enter the simulator account, describe your skills, prices and time, and enable the browser.
+3. At `/work/`, write a goal and follow each step with a picture of the page.
+
+- It reads, follows links and types by itself. Any button that submits a form which changes data waits for you, and you see exactly what it sends. If the page changes before it is sent, nothing is sent and it asks again.
+- When you correct it or answer a question, the text can be kept as a lesson. Later missions receive your lessons, and you can retire them at `/work/`.
+- The browser is Chromium in the `browser` container, separate from your own browser, sign-ins and files. It resolves only the simulator's address and drops any data-changing request you did not approve. Its profile is emptied before each mission.
+- The model receives the text of the pages, what you wrote about yourself, your lessons and the mission's steps. It does not receive the account password, which is encrypted in the database, or your project notes.
+- Each step is one model call. Each mission has a limit for steps and for cost. The cost limit cannot count models without a price, including subscriptions.
+- It cannot upload or download files, and it starts no mission by itself. Before you point anything like this at a real marketplace, check its terms on automation and accounts.
 
 ## Implementation and assets
 
@@ -176,6 +191,21 @@ docker compose stop
 - لا يعمل مع الـ Orchestrator إلا Agent بصلاحيته نفسها: المحلي مع المحلي، والخارجي مع الخارجي. وإذا كان الـ Orchestrator يرى الملاحظات، فيجب أن يكون بروفايدر الـ Agent مسموحًا له بها.
 - التجربة نداء حقيقي يُحسب في الاستهلاك، ولا يُحفظ نصها.
 
+### الشغل في المتصفح
+
+لنَسَق متصفح خاص به يشتغل في موقع تدريب يشبه مواقع الفري لانس، بحساب خاص به. متاح في التطوير فقط ولا يفتح أي موقع آخر.
+
+1. شغّل الـ simulator، وهو برنامج منفصل على `http://127.0.0.1:8200`.
+2. من `/admin/browser/` اختر الموديل، واكتب حساب الموقع ومهاراتك وأسعارك ووقتك، ثم فعّل المتصفح.
+3. من «الشغل» على `/work/` اكتب الهدف وتابع كل خطوة مع صورة الصفحة.
+
+- يقرأ ويفتح الروابط ويكتب في الخانات وحده. أي زر يرسل نموذجًا يغيّر بيانات ينتظر موافقتك، وترى ما سيُرسل بالضبط. إذا تغيّرت الصفحة قبل الإرسال لا يُرسل شيء، ويطلب موافقتك من جديد.
+- عندما تصحح له أو تجيب عن سؤال، يمكن حفظ كلامك كدرس يصل إلى المهام التالية. تستبعد الدروس من `/work/`.
+- المتصفح هو Chromium في حاوية `browser` منفصلة عن متصفحك وحساباتك وملفاتك. لا يعرف إلا عنوان الـ simulator، ويُسقط أي طلب يغيّر بيانات لم توافق عليه. يبدأ كل مهمة بملف تصفح فارغ.
+- يصل إلى الموديل نص الصفحات وما كتبته عن نفسك والدروس وخطوات المهمة. لا تصل إليه كلمة مرور الموقع، وهي مشفّرة في القاعدة، ولا ملاحظات المشاريع.
+- كل خطوة نداء واحد للموديل. لكل مهمة حد للخطوات وللتكلفة، ولا يحسب حد التكلفة الموديلات التي ليس لها سعر، ومنها الاشتراكات.
+- لا يرفع الملفات أو ينزلها، ولا يبدأ مهمة وحده. قبل استخدام شيء كهذا في موقع حقيقي راجع شروطه بشأن الأتمتة والحسابات.
+
 ### الشخصية
 
 من صفحة «الشخصية» على `/admin/persona/` تحدد الاسم والتخصص والأسلوب والتعليمات والتحية. تجرّبها برسالة واحدة قبل النشر، ويستخدمها الرد التالي بعده.
@@ -213,6 +243,8 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 | `desk/adapters.py` و`desk/gateway.py` | الاتصال بالبروفايدرز وتوحيد الردود والأخطاء وتسجيل الاستهلاك |
 | `desk/markup.py` | تنسيق نص الموديلات دون HTML أو روابط أو صور فعالة |
 | `desk/delegation.py` | تخطيط الطلب وتنفيذ خطواته وجمع نتائجها |
+| `desk/missions.py` و`desk/work.py` | خطوات المهمة في المتصفح والموافقات والدروس، وشاشاتها |
+| `desk/browser.py` و`ops/browser/` | الاتصال بالمتصفح، وحاويته المعزولة وقواعد منع الإرسال |
 | `desk/team.py` | الـ Agents وإعدادات الـ Orchestrator وقاعدة الخصوصية بينهم |
 | `desk/usage.py` | حجز التكلفة وحد الصرف الشهري وملخص الاستهلاك |
 | `desk/inference.py` | اختيار الموديل والبديل وما يصل إليهما من السياق، وتحويل الصوت إلى نص |

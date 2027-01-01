@@ -47,6 +47,11 @@ def run_cost(run):
     return calls.aggregate(total=Sum(CHARGED))["total"] or 0
 
 
+def mission_cost(mission):
+    """Known costs and open reservations of one browser mission."""
+    return mission.calls.aggregate(total=Sum(CHARGED))["total"] or 0
+
+
 def priced(entry):
     return None not in (entry.input_price, entry.output_price)
 
@@ -74,7 +79,7 @@ def highest_cost(entry, request):
 
 
 @transaction.atomic(durable=True)  # Must be committed before the call is sent.
-def reserve(entry, purpose, request, step=None, budget=None):
+def reserve(entry, purpose, request, step=None, budget=None, mission=None):
     """Record the call before it is sent, or refuse it. `budget` limits one request."""
     kind = billing(entry)
     cost = 0
@@ -90,7 +95,12 @@ def reserve(entry, purpose, request, step=None, budget=None):
         elif providers.in_production():
             raise ProviderError("unpriced")
     return Call.objects.create(
-        model=entry, purpose=purpose, billing=kind, reserved_cost=cost, step=step
+        model=entry,
+        purpose=purpose,
+        billing=kind,
+        reserved_cost=cost,
+        step=step,
+        mission=mission,
     )
 
 

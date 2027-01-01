@@ -16,6 +16,7 @@ for key in (
     "test_password",
     "provider_key",
     "bridge_token",
+    "browser_token",
     # Idenplane. Losing auth_secret_key or auth_salt makes its stored secrets unreadable.
     "auth_db",
     "auth_admin_key",

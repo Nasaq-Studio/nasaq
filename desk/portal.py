@@ -16,6 +16,7 @@ from . import (
     gateway,
     identity,
     inference,
+    missions,
     providers,
     services,
     speech,
@@ -33,6 +34,7 @@ from .forms import (
     ModelForm,
     NewModelForm,
     NewProviderForm,
+    OperatorForm,
     OrchestratorForm,
     PersonaForm,
     PersonaTrialForm,
@@ -403,6 +405,41 @@ def suggester_page(request):
         row=row,
         usable=bool(row.primary and providers.usable(row.primary)),
         problem=describe(row.error, row.primary.provider if row.primary else None),
+    )
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def operator_page(request):
+    """The browser: which model uses it, with which account."""
+    row = missions.settings()
+    form = OperatorForm(
+        request.POST or None,
+        entries=missions.models(),
+        current=row.primary,
+        initial={
+            "primary": row.primary_id,
+            "username": row.username,
+            "about": row.about,
+            "max_moves": row.max_moves,
+            "max_cost": to_usd(row.max_cost),
+            "enabled": row.enabled,
+        },
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            missions.save_settings(request.user, **form.cleaned_data)
+        except (services.Conflict, VaultError) as exc:
+            form.add_error(None, problem(exc))
+        else:
+            messages.success(request, "حُفظت إعدادات المتصفح.")
+            return redirect("work")
+    return portal_page(
+        request,
+        "operator.html",
+        form=form,
+        row=row,
+        problem=missions.problem(row) if row.enabled else "",
     )
 
 

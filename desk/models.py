@@ -380,6 +380,113 @@ class Step(models.Model):
         ]
 
 
+class Operator(models.Model):
+    """The model that uses the browser, and the account that it signs in with."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    primary = models.ForeignKey(
+        ModelEntry, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    enabled = models.BooleanField(default=False)
+    username = models.CharField(max_length=150, blank=True)
+    sealed_password = models.TextField(blank=True, editable=False)
+    about = models.TextField(max_length=3000, blank=True)
+    max_moves = models.PositiveSmallIntegerField(default=60)  # For one mission.
+    max_cost = models.PositiveBigIntegerField(default=1_000_000)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(id=1), name="single_operator"),
+            models.CheckConstraint(
+                condition=Q(enabled=False)
+                | (Q(primary__isnull=False) & ~Q(username="") & ~Q(sealed_password="")),
+                name="enabled_operator_is_complete",
+            ),
+        ]
+
+
+class Lesson(models.Model):
+    """What the owner taught while the browser was in use. Sent with every mission."""
+
+    body = models.CharField(max_length=500)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+
+
+class Mission(models.Model):
+    """One goal to reach in the browser."""
+
+    class State(models.TextChoices):
+        ACTIVE = "active", "يعمل"
+        WAITING = "waiting", "ينتظر ردك"
+        DONE = "done", "اكتملت"
+        FAILED = "failed", "توقفت"
+        CANCELLED = "cancelled", "أُلغيت"
+
+    OPEN = (State.ACTIVE, State.WAITING)
+
+    goal = models.TextField(max_length=1000)
+    state = models.CharField(max_length=12, choices=State, default=State.ACTIVE)
+    error = models.CharField(max_length=20, blank=True)
+    summary = models.TextField(blank=True)
+    max_moves = models.PositiveSmallIntegerField()
+    max_cost = models.PositiveBigIntegerField()
+    # The page as it was last seen.
+    title = models.CharField(max_length=200, blank=True)
+    image = models.BinaryField(null=True)
+    image_number = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            # There is one browser.
+            models.UniqueConstraint(
+                models.Value(1),
+                condition=Q(state__in=["active", "waiting"]),
+                name="one_open_mission",
+            )
+        ]
+
+
+class Move(models.Model):
+    """One thing that the model did, asked or proposed, and why."""
+
+    class Kind(models.TextChoices):
+        CLICK = "click", "ضغط"
+        FILL = "fill", "كتابة"
+        BACK = "back", "رجوع"
+        ASK = "ask", "سؤال لك"
+        FINISH = "finish", "إنهاء"
+        TOLD = "told", "توجيه منك"
+        CONFUSED = "confused", "رد غير مفهوم"
+
+    class State(models.TextChoices):
+        WAITING = "waiting", "ينتظر ردك"
+        APPROVED = "approved", "وافقت عليه"
+        RUNNING = "running", "يُنفَّذ"
+        DONE = "done", "تم"
+        REFUSED = "refused", "رفضته"
+        FAILED = "failed", "لم يتم"
+        LOST = "lost", "غير مؤكد"
+
+    mission = models.ForeignKey(Mission, on_delete=models.CASCADE, related_name="moves")
+    kind = models.CharField(max_length=12, choices=Kind)
+    state = models.CharField(max_length=12, choices=State, default=State.DONE)
+    why = models.CharField(max_length=500, blank=True)
+    # What it used: an element, the fields, or the form that waits for approval.
+    detail = models.JSONField(default=dict)
+    reply = models.TextField(max_length=1000, blank=True)  # From the owner.
+    error = models.CharField(max_length=20, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+
+
 class Call(models.Model):
     """Usage of one provider request. Never stores prompts or replies."""
 
@@ -402,6 +509,7 @@ class Call(models.Model):
         ("combine", "تجميع النتائج"),
         ("suggest", "اقتراح الملاحظات"),
         ("speak", "نطق الردود"),
+        ("browse", "استخدام المتصفح"),
     ]
 
     model = models.ForeignKey(
@@ -409,6 +517,9 @@ class Call(models.Model):
     )
     step = models.ForeignKey(
         Step, null=True, on_delete=models.PROTECT, related_name="calls"
+    )
+    mission = models.ForeignKey(
+        Mission, null=True, on_delete=models.PROTECT, related_name="calls"
     )
     purpose = models.CharField(max_length=12, choices=PURPOSES)
     state = models.CharField(max_length=12, choices=State, default=State.RESERVED)
@@ -538,6 +649,10 @@ class Event(models.Model):
         PERSONA_PUBLISHED = "persona_published", "نشر شخصية"
         SUGGESTER_CHANGED = "suggester_changed", "تعديل اقتراح الملاحظات"
         VOICE_CHANGED = "voice_changed", "تغيير الصوت"
+        OPERATOR_CHANGED = "operator_changed", "تعديل إعدادات المتصفح"
+        MISSION_STARTED = "mission_started", "بدء مهمة في المتصفح"
+        MOVE_APPROVED = "move_approved", "موافقة على إرسال من المتصفح"
+        MOVE_REFUSED = "move_refused", "رفض إرسال من المتصفح"
 
     kind = models.CharField(max_length=20, choices=Kind)
     actor = models.ForeignKey(
