@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from . import missions, services, sites
+from . import missions, permits, services, sites
 from .adapters import ProviderError, Reply
 from .browser import BrowserError
 from .errors import Conflict
@@ -97,6 +97,11 @@ class MissionSetup(TeamSetup):
             self.send.return_value = reply
         worked = missions.advance()
         return worked, Mission.objects.latest("pk"), Move.objects.last()
+
+    def proposal(self):
+        self.start()
+        _, mission, move = self.step(says("click", n=3))
+        return mission, move
 
     def content(self):
         request = self.send.call_args.args[0]
@@ -288,18 +293,88 @@ class LimitTests(MissionSetup, TestCase):
         _, mission, _ = self.step(says("back"))
         self.assertEqual((mission.error, mission.tries), ("", 0))
         self.assertIsNone(mission.retry_at)
+        self.assertTrue(Notice.objects.get().read)  # It is over.
 
     def test_the_owner_can_try_at_once(self):
         mission = self.start()
         self.send.side_effect = ProviderError("bridge")
         missions.advance()
         page = self.client.get("/work/live/").json()
-        self.assertIn('data-act="resume"', page["head"])
+        self.assertIn('data-act="retry"', page["head"])
         self.assertIn("start.ps1 -Subscriptions", page["head"])
-        self.client.post("/work/act/", {"action": "resume", "mission": mission.pk})
+        self.client.post("/work/act/", {"action": "retry", "mission": mission.pk})
         mission.refresh_from_db()
         self.assertEqual((mission.state, mission.tries), ("active", 1))
         self.assertIsNone(mission.retry_at)
+        # A late click on the same button gives no new limits.
+        Mission.objects.update(state="failed", error="mission_cap", max_cost=100)
+        with self.assertRaises(Conflict):
+            missions.retry(mission.pk)
+        self.assertEqual(Mission.objects.get().max_cost, 100)
+
+    def test_a_lost_answer_is_not_asked_for_all_night(self):
+        mission = self.start()
+        self.send.side_effect = ProviderError("timeout", lost=True)
+        for _ in range(missions.MOST_LOST + 1):
+            missions.advance()
+            Mission.objects.update(retry_at=None)
+        mission.refresh_from_db()
+        self.assertEqual((mission.state, mission.error), ("failed", "timeout"))
+
+    def test_a_slow_page_is_tried_again(self):
+        mission = self.start()
+        with patch.object(Site, "__call__", side_effect=BrowserError("unsure")):
+            missions.advance()
+        mission.refresh_from_db()
+        self.assertEqual((mission.state, mission.error), ("active", "site_down"))
+
+    def test_an_approval_waits_for_the_browser(self):
+        mission, move = self.proposal()
+        missions.approve(mission.pk, move.pk, self.owner)
+        with patch.object(Site, "__call__", side_effect=BrowserError("no_browser")):
+            missions.advance()
+        move.refresh_from_db()
+        mission.refresh_from_db()
+        self.assertEqual((move.state, mission.state), ("approved", "active"))
+        missions.retry(mission.pk)
+        missions.advance()
+        move.refresh_from_db()
+        self.assertEqual(move.state, "done")
+
+    def test_a_late_approval_does_not_cover_other_words(self):
+        mission, move = self.proposal()
+        missions.approve(mission.pk, move.pk, self.owner)
+        other = {"form": FORM | {"sends": ["x", "", ""]}, "seal": "other"}
+        with patch.object(Site, "__call__", return_value=other):
+            missions.advance()
+        with self.assertRaises(Conflict):
+            missions.approve(mission.pk, move.pk, self.owner)
+        again = mission.moves.get(state="waiting")
+        self.assertEqual(again.detail["seal"], "other")
+
+    def test_a_permit_does_not_repeat_an_uncertain_send(self):
+        mission, move = self.proposal()
+        sends = ["http://simulator.test/apply", "", ""]
+        form = move.detail["form"] | {"sends": sends}
+        permits.give(form, mission.site, self.owner)
+        self.assertTrue(missions._permit(mission, form))
+        Move.objects.filter(pk=move.pk).update(
+            state="lost", detail=move.detail | {"form": form}
+        )
+        self.assertIsNone(missions._permit(mission, form))
+
+    def test_nothing_is_asked_after_the_owner_stopped_it(self):
+        mission = self.start()
+        look = self.site
+
+        def cancel(*args, **data):
+            if args[0] == "look" and look.signed_in:
+                missions.cancel(mission.pk)
+            return look(*args, **data)
+
+        with patch("desk.browser.call", side_effect=cancel):
+            missions.advance()
+        self.send.assert_not_called()
 
     def test_it_does_not_wait_forever(self):
         mission = self.start()

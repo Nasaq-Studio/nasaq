@@ -11,7 +11,11 @@ function Invoke-ProjectPython {
 $ErrorActionPreference = "Stop"
 
 # The subscription service stops with the computer. This starts it when you sign in to Windows.
-$shortcut = Join-Path ([Environment]::GetFolderPath("Startup")) "Nasaq subscriptions.lnk"
+if ($AtSignIn -or $NotAtSignIn) {
+    $startup = [Environment]::GetFolderPath("Startup")
+    if (-not $startup) { throw "Windows has no Startup folder for this account." }
+    $shortcut = Join-Path $startup "Nasaq subscriptions.lnk"
+}
 if ($NotAtSignIn) {
     if (Test-Path $shortcut) { Remove-Item $shortcut }
     Write-Host "The subscription service will not start with Windows."
@@ -20,7 +24,10 @@ if ($NotAtSignIn) {
 if ($AtSignIn) {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     $link.TargetPath = (Get-Command powershell.exe).Source
-    $command = if (Get-Command uv -ErrorAction SilentlyContinue) { "uv run --no-project --python 3.12 python" } else { "python" }
+    # The whole path, because Windows starts it without what this window has loaded.
+    $uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $command = if ($uv) { "& '$($uv.Source)' run --no-project --python 3.12 python" }
+    else { "& '$((Get-Command python -CommandType Application | Select-Object -First 1).Source)'" }
     $link.Arguments = "-NoProfile -WindowStyle Hidden -Command `"$command ops/bridge.py start`""
     $link.WorkingDirectory = $PSScriptRoot
     $link.WindowStyle = 7

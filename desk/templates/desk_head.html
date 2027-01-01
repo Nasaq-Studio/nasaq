@@ -11,7 +11,7 @@
 <p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>محتاج إجابتك</p>{% if waiting.kind == "code" %}<h1 class="asked">{{ mission.site.name }} بعتلك كود، اكتبه هنا</h1><p class="why">الكود بيروح للموقع على طول. مابيتحفظش ومابيوصلش للموديل.</p>{% else %}<h1 class="asked" dir="auto">{{ waiting.detail.question|linebreaksbr }}</h1>{% endif %}
 {% elif state == "active" and mission.retry_at and not paused %}
 <div data-mission="{{ mission.pk }}"><p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>مستني وهكمّل لوحدي</p><h1 class="goal" dir="auto" title="{{ mission.goal }}">{% firstof noticed.text mission.goal %}</h1>
-<p class="why">{{ stopped }} هجرّب تاني الساعة {{ mission.retry_at|time:"H:i" }}.</p><button class="quiet" data-act="resume">جرّب دلوقتي</button></div>
+<p class="why">{{ stopped }} هجرّب تاني الساعة {{ mission.retry_at|time:"H:i" }}.</p><button class="quiet" data-act="retry">جرّب دلوقتي</button></div>
 {% elif state == "active" %}
 <p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>{% if paused %}واقف مؤقتًا{% else %}شغّال دلوقتي{% endif %}</p><h1 class="goal" dir="auto" title="{{ mission.goal }}">{% firstof noticed.text mission.goal %}</h1>
 {% elif state == "done" %}

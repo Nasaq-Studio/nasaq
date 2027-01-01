@@ -452,6 +452,8 @@ class SubscriptionAdapter:
         except ProviderError as exc:
             # The bridge reports provider problems in its body, so this is its own.
             code = "timeout" if exc.code == "timeout" and exc.lost else "bridge"
+            if exc.code == "invalid_request":  # Such as one that is too long.
+                code = exc.code
             raise ProviderError(code, lost=exc.lost) from None
         if error := data.get("error"):
             raise ProviderError(error if error in self.CODES else "incomplete")

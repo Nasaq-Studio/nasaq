@@ -329,7 +329,9 @@ class PermissionTests(FormSite, TestCase):
         with patch("desk.browser.call", return_value={"form": real, "seal": "new"}):
             missions.advance()
         move.refresh_from_db()
-        self.assertEqual((move.state, move.detail["seal"]), ("waiting", "new"))
+        self.assertEqual((move.state, move.error), ("failed", "changed"))
+        asked = Move.objects.last()
+        self.assertEqual((asked.state, asked.detail["seal"]), ("waiting", "new"))
         self.assertEqual(Mission.objects.get().state, "waiting")
 
     def test_a_script_that_does_not_say_what_it_does_has_no_permission(self):

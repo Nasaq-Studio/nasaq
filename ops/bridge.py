@@ -28,7 +28,7 @@ from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[1] / ".local"
 HOST, PORT = "127.0.0.1", 18081
-MAX_REQUEST = 100_000
+MAX_REQUEST = 400_000  # Arabic takes six bytes a letter in JSON.
 MAX_OUTPUT = 4_000_000
 MAX_SECONDS = 120
 # A drawing carries pictures both ways, and takes longer.
@@ -472,6 +472,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length", ""))
             if not 0 < size <= (MAX_DRAW_REQUEST if drawing else MAX_REQUEST):
+                # Read it, or Windows drops the connection before the answer arrives.
+                for _ in range(min(max(size, 0), 2 * MAX_DRAW_REQUEST) // 65536 + 1):
+                    if size > 0:
+                        size -= len(self.rfile.read(min(size, 65536)))
                 raise ValueError
             request = json.loads(self.rfile.read(size))
             if not isinstance(request, dict):

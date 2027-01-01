@@ -56,7 +56,9 @@ PASSING = frozenset(
     "bridge rate_limited timeout unavailable site_down no_browser".split()
 )
 MOST_TRIES = 40  # About nine hours.
+MOST_LOST = 3
 LONGEST_WAIT = 15  # Minutes.
+WAITS = "المهمة مستنية وهكمّلها لوحدي لما ينفع."
 
 SYSTEM = (
     "You work as the owner's digital copy on the website that is named below, signed in "
@@ -308,15 +310,23 @@ def cancel(pk):
     mission.moves.filter(kind=Move.Kind.CODE).update(detail={})
     mission.state = Mission.State.CANCELLED
     mission.save(update_fields=["state"])
+    _over()
+
+
+@transaction.atomic
+def retry(pk):
+    """Now, and not at the time that he chose. It gives no new limits."""
+    mission = _locked(pk)
+    if mission.state != Mission.State.ACTIVE or not mission.retry_at:
+        raise Conflict("المهمة مابقتش مستنية.")
+    mission.retry_at = None
+    mission.save(update_fields=["retry_at"])
 
 
 @transaction.atomic
 def resume(pk):
     """Go on after a failure, with the current limits added to what was used."""
     mission, row = _locked(pk), settings()
-    if mission.state == Mission.State.ACTIVE and mission.retry_at:
-        mission.retry_at = None  # Now, and not at the time that he chose.
-        return mission.save(update_fields=["retry_at"])
     if mission.state != Mission.State.FAILED:
         raise Conflict("لا يمكن استكمال هذه المهمة.")
     if not row.enabled or problem(row):
@@ -589,16 +599,31 @@ def _later(mission, code):
         pk=mission.pk, state=Mission.State.ACTIVE, retry_at=mission.retry_at
     ).update(error=code, tries=tries, retry_at=until)
     if changed and tries == 4:
-        text = f"المهمة مستنية وهكمّلها لوحدي لما ينفع. {ERRORS[code]}"
+        text = f"{WAITS} {ERRORS[code]}"
         kind = Notice.Kind.PROBLEM
         Notice.objects.create(kind=kind, text=text[:300], site=mission.site)
 
 
+def _over():
+    """Nothing waits any more, so the news about it is old."""
+    Notice.objects.filter(text__startswith=WAITS, read=False).update(read=True)
+
+
 def _fail(mission, code):
+    _over()  # The desk says why it stopped.
     log.error("Mission %s stopped (%s)", mission.pk, code)
     Mission.objects.filter(pk=mission.pk, state=Mission.State.ACTIVE).update(
         state=Mission.State.FAILED, error=code
     )
+
+
+@transaction.atomic
+def _permit(mission, form):
+    """A permit does not cover sending again what may have arrived already."""
+    unsure = mission.moves.filter(
+        state=Move.State.LOST, detail__form__sends=form.get("sends")
+    )
+    return None if unsure.exists() else permits.match(form, mission.site)
 
 
 @transaction.atomic
@@ -607,11 +632,17 @@ def _ask_again(mission, move, asked):
     current = _locked(mission.pk)
     if current.state != Mission.State.ACTIVE:
         return
-    permit = permits.match(asked["form"], mission.site) if move.permit_id else None
-    move.detail |= asked | {"files": []}
-    move.permit = permit
-    move.state = Move.State.APPROVED if permit else Move.State.WAITING
-    move.save(update_fields=["detail", "permit", "state"])
+    permit = _permit(mission, asked["form"]) if move.permit_id else None
+    # Another move, so that a late approval of the first one does not count for it.
+    mission.moves.create(
+        kind=move.kind,
+        why=move.why,
+        detail=move.detail | asked | {"files": []},
+        permit=permit,
+        state=Move.State.APPROVED if permit else Move.State.WAITING,
+    )
+    move.state, move.error, move.permit = Move.State.FAILED, "changed", None
+    move.save(update_fields=["state", "error", "permit"])
     if not permit:
         current.state = Mission.State.WAITING
         current.save(update_fields=["state"])
@@ -640,6 +671,12 @@ def _send(mission, move):
             if "form" in asked:  # Its script wants to send something else instead.
                 return _ask_again(mission, move, asked)
     except BrowserError as exc:
+        if exc.code == "no_browser" and move.kind != Move.Kind.CODE:
+            # It never left, so the approval holds until the browser is back.
+            Move.objects.filter(pk=move.pk, state=Move.State.RUNNING).update(
+                state=Move.State.APPROVED
+            )
+            raise
         error = "changed" if exc.code in ("no_session", "no_element") else exc.code
         if move.kind == Move.Kind.CODE:
             error = "bad_code"  # The next look asks for a new one.
@@ -649,12 +686,17 @@ def _send(mission, move):
 
 def _look(mission):
     try:
-        view = browser.look(mission.pk)
+        try:
+            view = browser.look(mission.pk)
+        except BrowserError as exc:
+            if exc.code != "no_session":
+                raise
+            browser.call("start", mission.pk, **sites.session(mission.site))
+            view = browser.look(mission.pk)
     except BrowserError as exc:
-        if exc.code != "no_session":
-            raise
-        browser.call("start", mission.pk, **sites.session(mission.site))
-        view = browser.look(mission.pk)
+        # Reading changes nothing, so an answer that did not come is only slow.
+        slow = exc.code in ("unsure", "no_session")
+        raise BrowserError("site_down" if slow else exc.code) from None
     mission.title, mission.image = view["title"], view["image"]
     mission.image_number += 1
     mission.save(update_fields=["title", "image", "image_number"])
@@ -663,6 +705,9 @@ def _look(mission):
 
 def _think(mission, row):
     view = _look(mission)
+    stopped = Runtime.objects.get(pk=1).paused
+    if stopped or Mission.objects.get(pk=mission.pk).state != Mission.State.ACTIVE:
+        return  # The owner decided while the page was opening.
     budget = mission.max_cost - usage.mission_cost(mission)
     system, turns = request(mission, row, view)
     reply = gateway.generate(
@@ -705,9 +750,7 @@ def _think(mission, row):
                     raise BrowserError("changed")
                 detail["files"] = attached
                 explores = mission.origin == Mission.Origin.EXPLORE
-                permit = (
-                    None if explores else permits.match(asked["form"], mission.site)
-                )
+                permit = None if explores else _permit(mission, asked["form"])
                 if permit:
                     state = Move.State.APPROVED  # Sent in the next step, as shown.
                 else:
@@ -760,6 +803,7 @@ def _passed(mission):
     if mission.tries:
         calm = {"tries": 0, "retry_at": None, "error": ""}
         Mission.objects.filter(pk=mission.pk).update(**calm)
+        _over()
     return True
 
 
@@ -787,7 +831,9 @@ def advance():
             _record(mission, Move.Kind.CODE, state="waiting", then=waits)
             return True
         code = "mission_cap" if exc.code == "run_cap" else exc.code
-        end = _later if code in PASSING else _fail
+        # An answer that got lost may be billed, so it is not asked for all night.
+        lost = getattr(exc, "lost", False) and mission.tries >= MOST_LOST
+        end = _later if code in PASSING and not lost else _fail
         end(mission, code if code in ERRORS else "no_browser")
     except VaultError:
         _fail(mission, "vault")
