@@ -10,6 +10,7 @@ import base64
 import json
 import logging
 import re
+from datetime import timedelta
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -35,6 +36,7 @@ from .models import (
     Mission,
     ModelEntry,
     Move,
+    Notice,
     Operator,
     Runtime,
     Site,
@@ -49,6 +51,12 @@ PAGE_BYTES = 40_000
 LESSON_BYTES = 12_000
 HISTORY = 40
 QUEUE = 10
+# Faults that often pass: the service, the site or the connection is down for a while.
+PASSING = frozenset(
+    "bridge rate_limited timeout unavailable site_down no_browser".split()
+)
+MOST_TRIES = 40  # About nine hours.
+LONGEST_WAIT = 15  # Minutes.
 
 SYSTEM = (
     "You work as the owner's digital copy on the website that is named below, signed in "
@@ -306,12 +314,16 @@ def cancel(pk):
 def resume(pk):
     """Go on after a failure, with the current limits added to what was used."""
     mission, row = _locked(pk), settings()
+    if mission.state == Mission.State.ACTIVE and mission.retry_at:
+        mission.retry_at = None  # Now, and not at the time that he chose.
+        return mission.save(update_fields=["retry_at"])
     if mission.state != Mission.State.FAILED:
         raise Conflict("لا يمكن استكمال هذه المهمة.")
     if not row.enabled or problem(row):
         raise Conflict(problem(row) or "فعّل المتصفح من الإعدادات أولًا.")
     place(mission.site)
     mission.state, mission.error = Mission.State.ACTIVE, ""
+    mission.tries, mission.retry_at = 0, None
     mission.max_moves = mission.moves.count() + row.max_moves
     mission.max_cost = usage.mission_cost(mission) + row.max_cost
     try:
@@ -502,7 +514,7 @@ def _claim():
         .filter(state=Mission.State.ACTIVE)
         .first()
     )
-    if not mission:
+    if not mission or mission.retry_at and mission.retry_at > timezone.now():
         return None, None
     # The worker stopped while it was sending this. Never send it again by itself.
     mission.moves.filter(state=Move.State.RUNNING).update(state=Move.State.LOST)
@@ -566,6 +578,22 @@ def _watch(mission, view, why, detail):
 
 
 @transaction.atomic
+def _later(mission, code):
+    """Wait and go on alone, and tell the owner once if it does not pass soon."""
+    tries = mission.tries + 1
+    if tries > MOST_TRIES:
+        return _fail(mission, code)
+    log.warning("Mission %s waits (%s)", mission.pk, code)
+    until = timezone.now() + timedelta(minutes=min(2 ** (tries - 1), LONGEST_WAIT))
+    changed = Mission.objects.filter(
+        pk=mission.pk, state=Mission.State.ACTIVE, retry_at=mission.retry_at
+    ).update(error=code, tries=tries, retry_at=until)
+    if changed and tries == 4:
+        text = f"المهمة مستنية وهكمّلها لوحدي لما ينفع. {ERRORS[code]}"
+        kind = Notice.Kind.PROBLEM
+        Notice.objects.create(kind=kind, text=text[:300], site=mission.site)
+
+
 def _fail(mission, code):
     log.error("Mission %s stopped (%s)", mission.pk, code)
     Mission.objects.filter(pk=mission.pk, state=Mission.State.ACTIVE).update(
@@ -727,6 +755,14 @@ def _think(mission, row):
     _record(mission, kind, why, detail, state, error, then, permit)
 
 
+def _passed(mission):
+    """It went on, so an earlier fault is over."""
+    if mission.tries:
+        calm = {"tries": 0, "retry_at": None, "error": ""}
+        Mission.objects.filter(pk=mission.pk).update(**calm)
+    return True
+
+
 def advance():
     """Make at most one move. Never hold a transaction across the browser or model."""
     mission, move = _claim()
@@ -736,12 +772,13 @@ def advance():
     try:
         if move:
             _send(mission, move)
-            return True
+            return _passed(mission)
         if not row.enabled or problem(row) or not mission.site.enabled:
             raise ProviderError("blocked")
         if mission.moves.count() >= mission.max_moves:
             raise ProviderError("moves_cap")
         _think(mission, row)
+        _passed(mission)
     except (ProviderError, BrowserError) as exc:
         if exc.code == "busy":
             return False  # The owner is using the same subscription.
@@ -750,7 +787,8 @@ def advance():
             _record(mission, Move.Kind.CODE, state="waiting", then=waits)
             return True
         code = "mission_cap" if exc.code == "run_cap" else exc.code
-        _fail(mission, code if code in ERRORS else "no_browser")
+        end = _later if code in PASSING else _fail
+        end(mission, code if code in ERRORS else "no_browser")
     except VaultError:
         _fail(mission, "vault")
     except Conflict:

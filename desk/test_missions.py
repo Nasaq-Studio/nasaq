@@ -6,12 +6,13 @@ from unittest.mock import patch
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from . import missions, services, sites
 from .adapters import ProviderError, Reply
 from .browser import BrowserError
 from .errors import Conflict
-from .models import Call, Event, Lesson, Mission, Move
+from .models import Call, Event, Lesson, Mission, Move, Notice
 from .test_signin import sign_in
 from .test_team import TeamSetup
 
@@ -261,12 +262,55 @@ class LimitTests(MissionSetup, TestCase):
         self.assertEqual((mission.state, mission.error), ("failed", "mission_cap"))
         self.send.assert_not_called()
 
-    def test_site_problems_stop_the_mission(self):
+    def test_a_refused_sign_in_stops_the_mission(self):
         self.start()
-        with patch.object(Site, "__call__", side_effect=BrowserError("site_down")):
+        with patch.object(Site, "__call__", side_effect=BrowserError("site_login")):
             _, mission, _ = self.step()
-        self.assertEqual((mission.state, mission.error), ("failed", "site_down"))
+        self.assertEqual((mission.state, mission.error), ("failed", "site_login"))
         self.send.assert_not_called()
+
+    def test_a_fault_that_may_pass_does_not_stop_the_mission(self):
+        mission = self.start()
+        waits = []
+        with patch.object(Site, "__call__", side_effect=BrowserError("site_down")):
+            for _ in range(5):
+                missions.advance()
+                mission.refresh_from_db()
+                self.assertEqual(
+                    (mission.state, mission.error), ("active", "site_down")
+                )
+                waits.append(round((mission.retry_at - timezone.now()).seconds / 60))
+                self.assertFalse(missions.advance())  # Not before its time.
+                Mission.objects.update(retry_at=timezone.now())
+        self.assertEqual(waits, [1, 2, 4, 8, 15])
+        notice = Notice.objects.get()  # Once.
+        self.assertIn("هكمّلها لوحدي", notice.text)
+        _, mission, _ = self.step(says("back"))
+        self.assertEqual((mission.error, mission.tries), ("", 0))
+        self.assertIsNone(mission.retry_at)
+
+    def test_the_owner_can_try_at_once(self):
+        mission = self.start()
+        self.send.side_effect = ProviderError("bridge")
+        missions.advance()
+        page = self.client.get("/work/live/").json()
+        self.assertIn('data-act="resume"', page["head"])
+        self.assertIn("start.ps1 -Subscriptions", page["head"])
+        self.client.post("/work/act/", {"action": "resume", "mission": mission.pk})
+        mission.refresh_from_db()
+        self.assertEqual((mission.state, mission.tries), ("active", 1))
+        self.assertIsNone(mission.retry_at)
+
+    def test_it_does_not_wait_forever(self):
+        mission = self.start()
+        Mission.objects.update(tries=missions.MOST_TRIES)
+        self.send.side_effect = ProviderError("unavailable")
+        missions.advance()
+        mission.refresh_from_db()
+        self.assertEqual((mission.state, mission.error), ("failed", "unavailable"))
+        missions.resume(mission.pk)
+        mission.refresh_from_db()
+        self.assertEqual((mission.state, mission.tries), ("active", 0))
 
     def test_one_open_mission(self):
         mission = self.start()

@@ -87,7 +87,7 @@ Then add **اشتراك Claude** or **اشتراك ChatGPT** in the portal. It n
 - `ops/bridge.py` runs on the host, listens only on `127.0.0.1:18081` and requires a secret token. The containers never receive your sign-in, and the service never reads the sign-in files.
 - Each message starts the official program in an empty temporary folder with its tools, plugins and personal settings turned off. API keys in your environment are not passed on. If the program still reports a tool call, it is ended and its answer is rejected.
 - One message runs at a time, for up to 110 seconds. Messages count toward the same plan limits as your own work. Codex adds roughly 7,000 input tokens to each one.
-- The service stops when you sign out or restart Windows. Run the command again, or use `python ops/bridge.py status` and `python ops/bridge.py stop`. Its log, `.local/bridge.log`, holds times and result codes, never text.
+- The service stops when you sign out or restart Windows. Run the command again, or run `.\start.ps1 -AtSignIn` once to start it with Windows (`-NotAtSignIn` undoes it). Until it is back, a mission waits and goes on by itself. See also `python ops/bridge.py status` and `python ops/bridge.py stop`. Its log, `.local/bridge.log`, holds times and result codes, never text.
 - This is for the owner's own use while developing. Production refuses to start with a subscription enabled, so use API keys there or as soon as anyone else uses the app.
 
 Tested with Claude Code 2.1.358 and Codex 0.180.0. An update can change their options or output. If answers start failing, test the model in the portal.
@@ -316,7 +316,8 @@ docker compose stop
 - كل خطوة نداء واحد للموديل. لكل مهمة حد للخطوات وللتكلفة، ولا يحسب حد التكلفة الموديلات التي ليس لها سعر، ومنها الاشتراكات.
 - **الملفات:** يقرأ ملفات العميل النصية، ويكتب ملفات التسليم ويرفقها. تراها قبل الإرسال، وتبقى في صفحة المهمة. لا يشغّل كودًا ولا يعمل صورًا أو ملفات Office.
 - **الصلاحيات:** علّم على «متسألنيش تاني» وقت الموافقة ليضغط هذا الزر وحده بعد ذلك، بحد يومي. تراجعها وتسحبها من «الصلاحيات». لا ترى النص قبل إرساله بعدها، فلا تعطها إلا لما تثق فيه.
-- **المواعيد:** هدف يبدأه وحده كل مدة تختارها، بنفس حدود أي مهمة. وما تضيفه أثناء شغله ينتظر دوره.
+- **الأعطال المؤقتة:** إذا وقع الموقع أو الاتصال أو خدمة الموديل ينتظر ويجرب وحده، حتى نحو تسع ساعات، وينبهك إذا طالت. الإرسال الذي لم يتأكد منه لا يكرره قبل أن يراجع الموقع.
+- **المواعيد:** هدف يبدأه وحده كل مدة تختارها، بنفس حدود أي مهمة. الموعد الذي فات والبرنامج مغلق يبدأ مرة واحدة عند تشغيله. وما تضيفه أثناء شغله ينتظر دوره.
 - **التنبيهات:** «نبّهني لما يحتاجني» تحت اسمك ينبهك عندما يحتاجك أو يخلص، ما دامت الصفحة مفتوحة.
 - **المواقع:** الصلاحيات والمواعيد والمتابعة تخص موقعًا واحدًا، فالموقع الجديد يبدأ دون أي صلاحية. إذا طلب الموقع كودًا عند الدخول يسألك عنه، ولا يصل الكود إلى الموديل. وإذا كان الموقع يرسل بسكريبت ترى المحتوى قبل إرساله. لا يتخطى الكابتشا.
 - **الإيميل:** أعطه إيميلًا خاصًا به لتصله إشعارات المواقع. يقرأ الجديد فقط، وتُحذف اللينكات والأكواد المحتملة قبل أن يراه الموديل، ثم يفتح الموقع نفسه ليتصرف.
