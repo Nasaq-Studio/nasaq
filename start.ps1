@@ -21,7 +21,7 @@ try {
 
     docker compose config -q
     if ($LASTEXITCODE -ne 0) { throw "Invalid Compose configuration." }
-    docker compose build web
+    docker compose build web browser
     if ($LASTEXITCODE -ne 0) { throw "Application build failed." }
 
     if ($Test) {
@@ -34,7 +34,7 @@ try {
             docker compose --profile test stop test-db
         }
     } else {
-        $services = @("auth", "web", "worker") + @(if ($LocalModel) { "brain" })
+        $services = @("auth", "web", "worker", "browser") + @(if ($LocalModel) { "brain" })
         docker compose up -d --no-build --wait @services
         if ($LASTEXITCODE -ne 0) { throw "Startup failed. Inspect docker compose logs." }
         if ($Subscriptions) {

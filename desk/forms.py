@@ -290,6 +290,56 @@ class SuggesterForm(forms.Form):
         self.fields["primary"].queryset = model_rows(entries, current)
 
 
+class OperatorForm(forms.Form):
+    primary = ModelChoice(
+        None,
+        label="الموديل",
+        empty_label="دون موديل",
+        required=False,
+        help_text="يقرأ صفحات الموقع ويقرر الخطوة التالية. المهمة الواحدة قد تحتاج عشرات النداءات.",
+    )
+    username = forms.CharField(
+        label="اسم حساب الموقع",
+        max_length=150,
+        widget=forms.TextInput(attrs={"dir": "ltr"}),
+    )
+    password = forms.CharField(
+        label="كلمة مرور الموقع",
+        max_length=200,
+        required=False,
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "new-password", "dir": "ltr"}
+        ),
+        help_text="تُحفظ مشفّرة ولا تصل إلى الموديل. اتركها فارغة للإبقاء على الحالية.",
+    )
+    about = forms.CharField(
+        label="ما يعرفه عنك",
+        max_length=3000,
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 7}),
+        help_text="مهاراتك وخبرتك وأسعارك ووقتك، وما ترفضه من شغل. يستخدمها في العروض، فاكتب الصحيح فقط.",
+    )
+    max_moves = forms.IntegerField(
+        label="أقصى عدد خطوات للمهمة", min_value=5, max_value=200
+    )
+    max_cost = UsdField(label="أقصى تكلفة للمهمة بالدولار", places=2)
+    enabled = forms.BooleanField(label="اسمح باستخدام المتصفح", required=False)
+
+    def __init__(self, *args, entries, current, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["primary"].queryset = model_rows(entries, current)
+
+
+class MissionForm(forms.Form):
+    goal = forms.CharField(
+        label="المهمة",
+        max_length=1000,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        initial="دوّر على شغل مناسب، واقرأ الشغلانة كاملة، وقدّم على أنسب واحدة. لو مفيش مناسب قول ليه.",
+    )
+
+
 class VoiceForm(forms.Form):
     entry = ModelChoice(None, label="الصوت", required=False)
     speed = forms.IntegerField(

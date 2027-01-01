@@ -218,7 +218,9 @@ def worker_online():
     return (
         Step.objects.filter(state=Step.State.RUNNING, started_at__gt=recent).exists()
         or Call.objects.filter(
-            purpose="suggest", state=Call.State.RESERVED, created_at__gt=recent
+            purpose__in=["suggest", "browse"],
+            state=Call.State.RESERVED,
+            created_at__gt=recent,
         ).exists()
     )
 

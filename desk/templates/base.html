@@ -13,6 +13,7 @@
   {% if user.is_authenticated %}
   <nav>
     <a href="{% url 'room' %}">تحدّث مع {{ identity.name_ar }}</a>
+    <a href="{% url 'work' %}" {% if working %}aria-current="page"{% endif %}>الشغل</a>
     <a href="{% url 'home' %}" {% if request.resolver_match.url_name == 'home' %}aria-current="page"{% endif %}>مساحة العمل</a>
     <a href="{% url 'projects' %}" {% if project or request.resolver_match.url_name == 'projects' %}aria-current="page"{% endif %}>المشاريع والذاكرة</a>
     <a href="{% url 'events' %}" {% if request.resolver_match.url_name == 'events' %}aria-current="page"{% endif %}>سجل النشاط</a>

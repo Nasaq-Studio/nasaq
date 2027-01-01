@@ -42,7 +42,7 @@ small { display:block; font-size:14px }
 .stats b { display:block; font:600 32px/1.4 Arial; color:var(--ink); margin-top:8px }
 .stats a:nth-child(2) b { color:var(--purple) }
 .columns { grid-template-columns:minmax(0,2fr) minmax(280px,1fr); align-items:start }
-aside { display:grid; gap:18px; min-width:0 }
+aside,.columns > div { display:grid; gap:18px; min-width:0 }
 .profile {
   background:linear-gradient(90deg,transparent 24%,#0e0c34 48%,#231859),url(identity.png) -100px top / 340px auto no-repeat,#0e0c34;
   padding-left:42%; color:white;
@@ -160,3 +160,7 @@ details[open] + .decisions { display:none }
   .cover p { font-size:14px }
   .signin { padding:24px }
 }
+
+.seen { display: block; max-width: 100%; border: 1px solid #0002; border-radius: 6px; }
+.sending dt { font-weight: 600; margin-top: .7rem; }
+.sending dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
