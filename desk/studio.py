@@ -5,7 +5,16 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from . import conversation, delegation, inference, providers, services, speech, team
+from . import (
+    conversation,
+    delegation,
+    identity,
+    inference,
+    providers,
+    services,
+    speech,
+    team,
+)
 from .models import Project, Purpose
 
 
@@ -61,6 +70,7 @@ def room(request):
         from django.shortcuts import redirect
 
         return redirect("projects")
+    persona = identity.current()
     history = [serialize(turn) for turn in reversed(list(project.turns.all()[:40]))]
     return render(
         request,
@@ -71,6 +81,11 @@ def room(request):
             "history": history,
             "models": [model_option(entry) for entry in providers.usable_models()],
             "defaults": defaults(),
+            "persona": persona,
+            "voice": {
+                "name": {"en": persona.name_en, "ar": persona.name_ar},
+                "greeting": {"en": persona.greeting_en, "ar": persona.greeting_ar},
+            },
             "orchestrated": team.orchestrator().enabled,
         },
     )

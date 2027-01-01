@@ -12,12 +12,13 @@
   <a class="logo" href="{% url 'home' %}"><svg viewBox="0 0 40 40" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">{% for turn in "012345" %}<ellipse cx="20" cy="20" rx="9" ry="18" transform="rotate({% widthratio forloop.counter0 1 30 %},20,20)"/>{% endfor %}</svg>نَسَق</a>
   {% if user.is_authenticated %}
   <nav>
-    <a href="{% url 'room' %}">تحدّث مع نَسَق</a>
+    <a href="{% url 'room' %}">تحدّث مع {{ identity.name_ar }}</a>
     <a href="{% url 'home' %}" {% if request.resolver_match.url_name == 'home' %}aria-current="page"{% endif %}>مساحة العمل</a>
     <a href="{% url 'projects' %}" {% if project or request.resolver_match.url_name == 'projects' %}aria-current="page"{% endif %}>المشاريع والذاكرة</a>
     <a href="{% url 'events' %}" {% if request.resolver_match.url_name == 'events' %}aria-current="page"{% endif %}>سجل النشاط</a>
-    <a href="{% url 'portal' %}" {% if portal and not team %}aria-current="page"{% endif %}>البروفايدرز</a>
+    <a href="{% url 'portal' %}" {% if portal and not team and request.resolver_match.url_name != 'persona' %}aria-current="page"{% endif %}>البروفايدرز</a>
     <a href="{% url 'team' %}" {% if team %}aria-current="page"{% endif %}>الفريق</a>
+    <a href="{% url 'persona' %}" {% if request.resolver_match.url_name == 'persona' %}aria-current="page"{% endif %}>الشخصية</a>
   </nav>
   <form class="exit" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link">خروج</button></form>
   {% endif %}

@@ -35,9 +35,10 @@
   <aside>
     <div class="profile panel">
       <span class="tag">هوية رقمية</span>
-      <h2>{{ identity.NAME }}</h2>
-      <p>{{ identity.SPECIALTY }}</p>
-      <small>{{ identity.DISCLOSURE }}</small>
+      <h2>{{ identity.name_ar }}</h2>
+      <p>{{ identity.specialty }}</p>
+      <small>{{ identity.disclosure }}</small>
+      <p><a href="{% url 'persona' %}">تعديل الشخصية</a></p>
     </div>
     <div class="panel">
       <div class="line"><h2>عامل المسودات</h2>

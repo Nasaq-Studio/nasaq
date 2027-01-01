@@ -3,7 +3,7 @@
 {% block content %}
 <a href="{% url 'projects' %}">→ كل المشاريع</a>
 <div class="line"><h1>{{ project }}</h1><a class="button" href="{% url 'new' %}?project={{ project.pk }}">＋ طلب جديد</a></div>
-<p>يستخدم نَسَق أحدث خمس معلومات نشطة. عند الاستبعاد تبقى النسخ السابقة محفوظة لأغراض المراجعة.</p>
+<p>يستخدم {{ identity.name_ar }} أحدث خمس معلومات نشطة. عند الاستبعاد تبقى النسخ السابقة محفوظة لأغراض المراجعة.</p>
 <div class="columns">
   <section class="panel">
     <h2>ذاكرة المشروع · الإصدار {{ project.memory_version }}</h2>

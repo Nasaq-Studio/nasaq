@@ -444,7 +444,7 @@ class SubscriptionTests(TestCase):
         self.assertEqual(headers["Authorization"], "Bearer bridge-token")
         self.assertEqual((sent["kind"], sent["model"]), ("claude_cli", "opus"))
         self.assertEqual(sent["system"], "Rules")
-        self.assertIn("User: أول\nNasaq: تمام", sent["prompt"])
+        self.assertIn("User: أول\nAssistant: تمام", sent["prompt"])
         self.assertTrue(sent["prompt"].endswith("\nسؤال"))
         call = Call.objects.get()
         self.assertEqual((call.billing, call.cost), ("subscription", None))

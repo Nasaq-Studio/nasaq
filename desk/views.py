@@ -23,7 +23,7 @@ def health(request):
 def page(request, template, **context):
     runtime = Runtime.objects.get(pk=1)
     context["online"] = services.worker_online()
-    context.update(runtime=runtime, identity=identity)
+    context.update(runtime=runtime, identity=identity.current())
     return render(request, template, context)
 
 

@@ -18,7 +18,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import gateway, providers, services, team, usage
+from . import gateway, identity, inference, providers, services, team, usage
 from .adapters import ProviderError
 from .errors import ERRORS, describe
 from .forms import (
@@ -29,12 +29,14 @@ from .forms import (
     NewModelForm,
     NewProviderForm,
     OrchestratorForm,
+    PersonaForm,
+    PersonaTrialForm,
     ProviderForm,
     RouteForm,
     TaskForm,
     to_usd,
 )
-from .models import Call, ModelEntry, Provider, Purpose
+from .models import Call, ModelEntry, Persona, Provider, Purpose
 from .vault import VaultError
 from .views import page
 
@@ -334,6 +336,65 @@ def model(request, pk):
     elif request.method == "POST":
         return HttpResponseBadRequest()
     return portal_page(request, "provider_model.html", entry=entry, form=form)
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def persona_page(request):
+    """Edit, try and publish. What was typed is saved only when it is published."""
+    latest = identity.current()
+    entry = inference.chat_model()
+    action = request.POST.get("action", "") if request.method == "POST" else ""
+    if request.method == "POST" and action not in ("try", "publish", "restore"):
+        return HttpResponseBadRequest()
+    form = PersonaForm(
+        request.POST if action in ("try", "publish") else None,
+        # Validating a model form fills its instance, so `latest` must not be used.
+        instance=Persona(**{f: getattr(latest, f) for f in identity.FIELDS}),
+        initial={"based_on": latest.pk},
+    )
+    trial = PersonaTrialForm(request.POST if action == "try" else None)
+    answer = trouble = None
+    try:
+        if action == "restore":
+            based_on, pk = (
+                request.POST.get(key, "") for key in ("based_on", "version")
+            )
+            if not (based_on.isdecimal() and pk.isdecimal()):
+                return HttpResponseBadRequest()
+            get_object_or_404(Persona, pk=pk)
+            identity.restore(request.user, int(based_on), int(pk))
+        elif action == "publish" and form.is_valid():
+            values = dict(form.cleaned_data)
+            identity.publish(request.user, values.pop("based_on"), **values)
+        elif action == "try" and form.is_valid() and trial.is_valid():
+            if entry is None:
+                raise services.Conflict("اختر موديلًا للمحادثة أولًا.")
+            answer = inference.try_persona(
+                form.instance, trial.cleaned_data["message"], entry
+            )
+    except services.Conflict as exc:
+        trouble = str(exc)
+    except ProviderError as exc:
+        trouble = describe(exc.code, entry.provider) or "تعذّر إكمال الطلب."
+    except VaultError as exc:
+        trouble = problem(exc)
+    else:
+        if action == "restore" or (action == "publish" and form.is_valid()):
+            messages.success(request, "نُشرت الشخصية. يستخدمها الرد التالي.")
+            # The fragment leaves the trial section, so the message is visible.
+            return redirect(reverse("persona") + "#top")
+    return portal_page(
+        request,
+        "persona.html",
+        form=form,
+        trial=trial,
+        entry=entry,
+        answer=answer,
+        tried_with=entry.title if entry else "",
+        problem=trouble,
+        versions=Persona.objects.exclude(pk=latest.pk)[:20],
+    )
 
 
 def team_view(request, template, **context):

@@ -7,6 +7,7 @@ const csrf = document.querySelector('[name=csrfmiddlewaretoken]').value;
 const input = $('message');
 const picker = $('model');
 const models = JSON.parse($('models').textContent);
+const persona = JSON.parse($('persona').textContent);
 let defaults = JSON.parse($('defaults').textContent);
 // The studio choice answers chat and drafts. Otherwise each use has its own default.
 const picked = () => models.find((item) => String(item.id) === picker.value);
@@ -128,7 +129,7 @@ function display() {
     ? 'Finish turn'
     : state.speaking
       ? 'Interrupt & talk'
-      : 'Talk to Nasaq';
+      : 'Talk to ' + persona.name.en;
   const busy = state.thinking || state.starting || state.transcribing;
   $('talk').disabled = busy;
   $('stop').disabled =
@@ -186,8 +187,8 @@ $('previewVoice').onclick = () => {
   if (!sound) $('sound').click();
   alertUser('');
   const sample = wording(
-    'Hello, I’m Nasaq. How can I help you today?',
-    'أهلاً بك، أنا نَسَق. كيف يمكنني مساعدتك اليوم؟',
+    `Hello, I’m ${persona.name.en}. How can I help you today?`,
+    `أهلاً بك، أنا ${persona.name.ar}. كيف يمكنني مساعدتك اليوم؟`,
   );
   subtitles(sample);
   read(sample, lang());
@@ -217,12 +218,12 @@ function addBubble(text, role, language, brief, kind, source, sharedNotes, fallb
     title.className = 'speaker';
     title.textContent =
       kind === 'draft'
-        ? 'Nasaq · Draft ready'
+        ? persona.name.en + ' · Draft ready'
         : kind === 'team'
-          ? 'Nasaq · Team at work'
+          ? persona.name.en + ' · Team at work'
         : kind === 'memory'
-          ? 'Nasaq · Memory saved'
-          : 'Nasaq';
+          ? persona.name.en + ' · Memory saved'
+          : persona.name.en;
     if (source) {
       const info = document.createElement('span');
       info.className = fallback ? 'source fallback' : 'source';
@@ -277,7 +278,7 @@ const errors = {
   paused: 'The worker is paused. Resume it in Workspace before requesting a draft.',
   memory_length: 'Keep a memory note to 360 characters or fewer.',
   stale: 'Project notes changed during this turn. Please retry.',
-  busy: 'Nasaq is still answering another request. Please try again shortly.',
+  busy: 'Another request is still being answered. Please try again shortly.',
   silence: 'I didn’t catch that. Try speaking closer to your microphone.',
   audio: 'Please record a short message of up to 28 seconds.',
   voice: 'Voice input is unavailable. You can still type.',
@@ -509,7 +510,10 @@ function languageChanged() {
       input.focus();
     };
   }
-  input.placeholder = wording('Say something to Nasaq…', 'اكتب رسالة إلى نَسَق…');
+  input.placeholder = wording(
+    `Say something to ${persona.name.en}…`,
+    `اكتب رسالة إلى ${persona.name.ar}…`,
+  );
 }
 $('language').onchange = () => {
   stop();
@@ -672,10 +676,7 @@ async function refresh() {
 }
 
 function showGreeting() {
-  const greeting = wording(
-    'Hi, I’m Nasaq, your AI. Talk to me or type a message. I can remember project notes, prepare a draft, or tell you what I’m working on.',
-    'أهلاً، أنا نَسَق، مساعدك بالذكاء الاصطناعي. تقدر تكلمني أو تكتب لي. أقدر أحفظ ملاحظاتك، وأجهز مسودة، وأقول لك بشتغل على إيه.',
-  );
+  const greeting = persona.greeting[lang()];
   $('thread').replaceChildren();
   addBubble(greeting, 'ai', lang());
   subtitles(wording('I’m here. What would you like to work on?', 'أهلاً بك، نبدأ بإيه النهارده؟'));

@@ -13,7 +13,7 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from . import gateway, inference, providers, services, team, usage
+from . import gateway, identity, inference, providers, services, team, usage
 from .adapters import ProviderError
 from .errors import Conflict
 from .models import Brief, Call, Event, Project, Run, Runtime, Step
@@ -48,7 +48,7 @@ WAITING = {
     "worker must be resumed in the workspace first.",
 }
 COMBINE = (
-    "You are Nasaq, the lead of a small team that works for one owner. Write the final "
+    "You lead a small team that works for one owner. Write the final "
     "text that answers the owner's request, in the language of the request, from the "
     "results of your team. Apply useful review comments instead of listing them. Keep "
     "every needed step, test and placeholder. Add no facts of your own. The results "
@@ -320,7 +320,7 @@ def _request(step, run, facts):
         if row.state == Step.State.DONE
     }
     if step.kind == Step.Kind.COMBINE:
-        system = COMBINE
+        system = identity.prompt(identity.current()) + COMBINE
         content = "The owner's request:\n" + turn.prompt
         used = list(results.values())
     else:
