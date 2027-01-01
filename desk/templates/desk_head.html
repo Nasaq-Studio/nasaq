@@ -4,6 +4,7 @@
   <h1>{% if waiting.detail.form.fields %}أبعت ده باسمك؟{% else %}أدوس على ده؟{% endif %}</h1>
   <p class="why" dir="auto">{{ waiting.why }}</p>
   <div class="actions"><button class="primary" data-act="approve"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>{% if waiting.detail.form.fields %}موافق، ابعت{% else %}موافق{% endif %}</button><button class="outline" data-write><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg>لا، عايز تعديل</button></div>
+  <label class="tick"><input type="checkbox" data-always><span>متسألنيش تاني على زرار «<bdi>{{ waiting.detail.form.button }}</bdi>»</span></label>
   <button class="quiet" data-sure>إلغاء المهمة</button>
 </div>
 {% elif state == "ask" %}
@@ -17,5 +18,5 @@
 <div data-mission="{{ mission.pk }}"><p class="status bad"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>وقف</p><h1>محتاج مساعدتك</h1><p class="why">{{ stopped }}</p>
 <div class="actions"><button class="primary" data-act="resume"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>كمّل من مكانه</button><button class="outline" data-new><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>مهمة جديدة</button></div></div>
 {% elif state == "setup" %}
-<p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>خطوتين ونبدأ</p><h1>جهّزني الأول</h1><p class="why">مرة واحدة بس، وبعدها تكتبلي المطلوب وأبدأ.</p>
+<p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>{% if site %}خطوتين ونبدأ</p><h1>جهّزني الأول</h1><p class="why">مرة واحدة بس، وبعدها تكتبلي المطلوب وأبدأ.</p>{% else %}من غير متصفح هنا</p><h1>كلّمني، أو اكتب مسودة</h1><p class="why">الشغل على المواقع لسه في نسخة التطوير بس.</p>{% endif %}
 {% endif %}

@@ -95,6 +95,7 @@
   <dialog id="account" aria-labelledby="accountTitle"><h2 id="accountTitle">حسابك</h2>
     <form id="nameForm"><label>أناديك بإيه؟<span class="composer"><input id="ownerName" maxlength="30" value="{{ owner }}" autocomplete="given-name" dir="auto"><button class="outline">احفظ</button></span></label></form>
     <a href="{% url 'look' %}"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg>شكل {{ persona.name_ar }}</a>
+    <button id="alerts"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span>نبّهني لما يحتاجني</span></button>
     <a href="{{ account_url }}"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>الباسورد والأمان</a>
     <form method="post" action="{% url 'idenplane:logout' %}">{% csrf_token %}<button><svg class="icon" aria-hidden="true"><use href="#i-exit"/></svg>خروج</button></form></dialog>
   <dialog id="sure" aria-labelledby="sureTitle"><h2 id="sureTitle">نلغي المهمة؟</h2><p>هيقف عند آخر خطوة، ومش هيبعت حاجة.</p>

@@ -1,0 +1,42 @@
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create test credentials
+        run: python3 ops/setup_secrets.py
+      - name: Build
+        run: docker compose build web
+      - name: Tests
+        run: docker compose --profile test run --rm tests python manage.py test desk
+      - name: Every model change has a migration
+        run: docker compose --profile test run --rm tests python manage.py makemigrations --check --dry-run
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx ruff@0.17.8 check .
+      - run: uvx ruff@0.17.8 format --check .
+      - name: Subscription bridge
+        run: python3 -m unittest discover -s ops
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The committed bundles match their source
+        run: |
+          npm ci
+          npm run build
+          git diff --exit-code desk/static

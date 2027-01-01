@@ -3,7 +3,7 @@ x-app: &app
   image: nasaq-app:local
   build: .
   restart: unless-stopped
-  # This file serves loopback only. A production file must not set development.
+  # This file serves loopback only. compose.production.yaml is for a server.
   environment:
     NASAQ_ENV: development
     NASAQ_BRIDGE: http://host.docker.internal:18081
@@ -77,6 +77,27 @@ services:
     restart: "no"
     depends_on:
       db: {condition: service_healthy}
+  # Daily dumps into .local/backups. See "Backups" in the README.
+  backup:
+    image: postgres:17-alpine
+    command: ["sh", "/backup.sh"]
+    init: true
+    secrets: [db_root, auth_db]
+    volumes:
+      - ./ops/backup.sh:/backup.sh:ro
+      - ./.local/backups:/backups
+    networks: [private, identity]
+    depends_on:
+      # After both have made their tables, or the first dump is an empty one.
+      init: {condition: service_completed_successfully}
+      auth: {condition: service_healthy}
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]  # The folder belongs to the person who runs this.
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: local
+      options: {max-size: "1m", max-file: "2"}
   # Sign-in. Its own database, so that either one can be restored alone.
   auth-db:
     image: postgres:17-alpine
@@ -113,10 +134,13 @@ services:
       # Browsers and containers must reach it by one name. Browsers send every
       # .localhost name to this computer, and Compose resolves it for the containers.
       BASE_URL: http://auth.localhost:18082
+      NASAQ_URL: http://127.0.0.1:18080  # Used once, by the file below.
       # Applied once, to an empty database. Change the realm in the console afterwards.
       BOOTSTRAP_FILE: /etc/idenplane/bootstrap.json
     secrets: [auth_db, auth_admin_key, auth_admin_password, auth_secret_key, auth_salt, auth_client, owner_password]
-    volumes: ["./ops/idenplane.json:/etc/idenplane/bootstrap.json:ro"]
+    volumes:
+      - ./ops/idenplane.json:/etc/idenplane/bootstrap.json:ro
+      - ./ops/theme:/app/themes/nasaq:ro
     ports: ["127.0.0.1:18082:18082"]
     networks:
       identity:

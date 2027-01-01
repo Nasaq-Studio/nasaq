@@ -10,4 +10,3 @@ __pycache__/
 *.dump
 staticfiles/
 node_modules/
-/Get-Content

@@ -7,9 +7,11 @@
 <p dir="auto">{{ mission.goal }}</p>
 {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
 {% if mission.summary %}<section class="panel"><h2>النتيجة</h2><div dir="auto">{{ mission.summary|linebreaks }}</div></section>{% endif %}
+{% if mission.state == "queued" %}<form method="post" action="{% url 'queue-remove' mission.pk %}">{% csrf_token %}<button class="secondary">شيلها من الدور</button></form>{% endif %}
+{% if made %}<section class="panel"><h2>الملفات · {{ made|length }}</h2>{% for file in made %}<div class="row"><details><summary><bdi>{{ file.name }}</bdi></summary>{% if file.text is None %}<p>الملف ده مش نص.</p>{% else %}<pre class="reply" dir="auto">{{ file.text }}</pre>{% endif %}</details><small>{% if file.made %}من شغله{% else %}جاله من الموقع{% endif %} · <a href="{% url 'mission-file' file.pk %}" download>نزّله</a></small></div>{% endfor %}</section>{% endif %}
 <section class="panel"><h2>خطواته · {{ moves|length }}</h2>
   {% for move in moves %}<div class="row"><strong dir="auto">{% if move.why %}{{ move.why }}{% else %}{{ move.get_kind_display }}{% endif %}</strong>
-    <small>{{ move.get_kind_display }}{% if move.detail.name %} «<bdi>{{ move.detail.name }}</bdi>»{% endif %} · {{ move.get_state_display }}</small>
+    <small>{{ move.get_kind_display }}{% if move.permit_id %} بإذن سابق{% endif %}{% if move.detail.name %} «<bdi>{{ move.detail.name }}</bdi>»{% endif %} · {{ move.get_state_display }}</small>
     {% if move.kind == "fill" %}<details><summary>ما كتبه</summary><dl class="sending">{% for field in move.detail.fields %}<dt dir="auto">{{ field.name }}</dt><dd dir="auto">{{ field.text|linebreaksbr }}</dd>{% endfor %}</dl></details>{% elif move.detail.form.fields %}<details><summary>النص المعروض للموافقة</summary><dl class="sending">{% for name, value in move.detail.form.fields %}<dt dir="auto">{{ name }}</dt><dd dir="auto">{{ value|linebreaksbr }}</dd>{% endfor %}</dl></details>{% endif %}
     {% if move.kind == "ask" %}<p dir="auto">{{ move.detail.question }}</p>{% endif %}
     {% if move.reply %}<p dir="auto">ردك: {{ move.reply }}</p>{% endif %}

@@ -1,0 +1,49 @@
+# A server with two public names, over HTTPS. See "Running on a server" in the README.
+# Set COMPOSE_FILE, NASAQ_HOST and NASAQ_AUTH_HOST in .env, then use plain docker compose.
+x-production: &production
+  environment: !override
+    NASAQ_ENV: production
+    NASAQ_HOST: ${NASAQ_HOST:?Set NASAQ_HOST to the name of the app}
+    NASAQ_ISSUER: https://${NASAQ_AUTH_HOST:?Set NASAQ_AUTH_HOST to the name of the sign-in}/realms/nasaq
+
+services:
+  init: *production
+  worker: *production
+  web:
+    <<: *production
+    ports: !reset []
+  # The browser opens the practice site only, and there is none on a server.
+  browser:
+    profiles: [development]
+  auth:
+    environment:
+      BASE_URL: https://${NASAQ_AUTH_HOST}
+      NASAQ_URL: https://${NASAQ_HOST}
+      TRUSTED_PROXIES: uniquelocal
+  proxy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      NASAQ_HOST: ${NASAQ_HOST}
+      NASAQ_AUTH_HOST: ${NASAQ_AUTH_HOST}
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    ports: ["80:80", "443:443", "443:443/udp"]
+    networks:
+      # The app reaches the sign-in by its public name without leaving the server.
+      front: {aliases: ["${NASAQ_AUTH_HOST}"]}
+    depends_on:
+      web: {condition: service_healthy}
+      auth: {condition: service_healthy}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/config]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  certificates:

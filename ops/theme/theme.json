@@ -1,0 +1,22 @@
+{
+  "name": "nasaq",
+  "displayName": "Nasaq",
+  "description": "Black and gold, like the rest of Nasaq",
+  "parent": "idenplane",
+  "colors": {
+    "primaryColor": "#e0c18a",
+    "primaryHoverColor": "#ecd3a3",
+    "backgroundColor": "#0a0a09",
+    "cardColor": "transparent",
+    "textColor": "#f7f4ed",
+    "labelColor": "#d9cfbc",
+    "inputBorderColor": "#ffffff30",
+    "inputBgColor": "#151513",
+    "mutedColor": "#afada6"
+  },
+  "types": {
+    "login": { "css": ["css/nasaq.css"] },
+    "account": { "css": ["css/nasaq.css"] },
+    "email": {}
+  }
+}

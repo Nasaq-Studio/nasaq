@@ -5,11 +5,17 @@
       "version": 2,
       "realm": {
         "name": "nasaq",
-        "displayName": "Nasaq",
+        "displayName": "نَسَق",
         "registrationAllowed": false,
         "passwordMinLength": 12,
-        "loginTheme": "midnight",
-        "accountTheme": "midnight"
+        "loginTheme": "nasaq",
+        "accountTheme": "nasaq",
+        "theme": {
+          "appTitle": "نَسَق",
+          "faviconUrl": "/themes/nasaq/login/resources/nasaq.svg"
+        },
+        "defaultLocale": "ar",
+        "supportedLocales": ["ar"]
       },
       "clients": [
         {
@@ -17,12 +23,10 @@
           "name": "Nasaq",
           "clientSecret": "${env:NASAQ_CLIENT_SECRET}",
           "redirectUris": [
-            "http://127.0.0.1:18080/auth/callback/",
-            "http://localhost:18080/auth/callback/"
+            "${env:NASAQ_URL}/auth/callback/"
           ],
           "postLogoutRedirectUris": [
-            "http://127.0.0.1:18080/login/",
-            "http://localhost:18080/login/"
+            "${env:NASAQ_URL}/login/"
           ],
           "backchannelLogoutUri": "http://web:8000/auth/backchannel-logout/",
           "grantTypes": ["authorization_code"]

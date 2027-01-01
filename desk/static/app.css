@@ -198,6 +198,15 @@ p.goal{-webkit-line-clamp:3}
 .paper summary{cursor:pointer;color:#6d532a;font-size:14px;font-weight:500}
 .paper img{display:block;width:100%;border-radius:6px;margin-top:12px;border:1px solid #26211d2e}
 .paper footer{margin-top:22px;font-size:14px}
+.file summary{display:flex;align-items:center;gap:8px;min-height:32px}
+.file summary .icon{width:18px;height:18px}
+.file pre{font:400 14px/1.7 ui-monospace,Consolas,Plex,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:52svh;overflow:auto;scrollbar-width:thin;padding:14px 16px;margin:10px 0;border-radius:8px;background:#26211d0d;border:1px solid #26211d1f}
+.msg .file pre{background:#ffffff08;border-color:var(--line);max-height:34svh;color:#dcd8cf}
+.msg .file a{font-size:13px;color:var(--gold)}
+.lead .tick{justify-content:center;color:var(--muted);font-size:13px}
+.today{display:flex;justify-content:center;gap:10px 28px;flex-wrap:wrap;margin-top:18px;font-size:13px}
+.today a{display:inline-flex;align-items:center;gap:7px;color:#cfb88f;text-decoration:none}
+.today .icon{width:16px;height:16px}
 .paper a{color:#6d532a}
 .paper :focus-visible{outline-color:#775f39}
 .setup{list-style:none;padding:0;display:grid;gap:14px}
@@ -282,7 +291,7 @@ dialog .row{display:flex;gap:10px}
 .find .icon{color:var(--gold)}
 #find{flex:1;height:50px;font-size:16px;outline:none}
 #results{overflow:auto;height:min(54svh,420px);scrollbar-width:thin;padding-top:8px}
-#results button,#account>a,#account form:last-child button{width:100%;justify-content:start;gap:14px;min-height:47px}
+#results button,#account>a,#alerts,#account form:last-child button{width:100%;justify-content:start;gap:14px;min-height:47px}
 #results button:focus-visible{outline-offset:-2px;background:#ddc3890f}
 #results .icon,#account .icon{color:var(--gold)}
 #nothing{text-align:center;margin:0 0 20px}
@@ -296,6 +305,8 @@ dialog .row{display:flex;gap:10px}
 @media(min-width:901px){.door{height:100svh;overflow:hidden}}
 .signin{width:min(86%,1260px);margin:auto;min-height:var(--space);display:grid;grid-template-columns:1.45fr 1fr;align-items:center;gap:5vw}
 .signin .seat{position:relative;aspect-ratio:1;max-width:min(700px,76svh);width:100%;margin:auto;container-type:inline-size}
+.oops{min-height:var(--space);display:grid;place-items:center;text-align:center;padding:0 20px 12svh}
+.oops .primary{margin:auto;padding-inline:44px}
 .signin .studio{overflow:visible}
 .signin .figure{transform:scale(calc(100cqw / 700px))}
 .signin #stage #person{opacity:1}

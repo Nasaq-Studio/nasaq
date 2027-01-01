@@ -16,7 +16,10 @@
   const field = (element) => {
     const type = element.type;
     if (["hidden", "password"].includes(type)) return;
-    if (type === "file") return add(` (file field ${quote(name(element))}, not available)`);
+    if (type === "file") {
+      const names = [...element.files].map((file) => file.name);
+      return add(` ${number(element)} file field ${quote(name(element))} = ${JSON.stringify(names)}`);
+    }
     if (element.disabled || element.readOnly) return add(` (locked field ${quote(name(element))})`);
     let text = ` ${number(element)} `;
     if (type === "checkbox" || type === "radio") {
