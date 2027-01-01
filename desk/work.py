@@ -5,6 +5,7 @@ and the move that it showed, so words written for one situation never answer ano
 """
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.core.paginator import Paginator
 from django.db.models import Count
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
@@ -13,16 +14,20 @@ from django.template.loader import render_to_string
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from . import missions, services, usage
+from . import identity, looks, missions, services, usage
 from .errors import describe
 from .models import Brief, Lesson, Mission, Move, Runtime
 from .services import Conflict
 from .views import page
 
 EXAMPLES = (
-    "دوّر على شغل مناسب، واقرأ الشغلانة كاملة، وقدّم على أنسب واحدة. لو مفيش مناسب قول ليه.",
-    "شوف الرسايل والإشعارات، وقولي مين مستني رد مني.",
-    "راجع العروض اللي قدمتها وقولي وصلت لفين.",
+    (
+        "search",
+        "دوّر على شغل",
+        "دوّر على شغل مناسب، واقرأ الشغلانة كاملة، وقدّم على أنسب واحدة. لو مفيش مناسب قول ليه.",
+    ),
+    ("doc", "مين مستني رد", "شوف الرسايل والإشعارات، وقولي مين مستني رد مني."),
+    ("pen", "راجع عروضي", "راجع العروض اللي قدمتها وقولي وصلت لفين."),
 )
 
 
@@ -67,7 +72,28 @@ def situation():
         "examples": EXAMPLES,
         "paused": Runtime.objects.get(pk=1).paused,
         "online": services.worker_online(),
+        "name": identity.current().name_ar,
     }
+
+
+def _look():
+    """The appearance to show, and the one that is still being made."""
+    active, making = looks.current(), looks.unfinished()
+    return {
+        "id": active.pk if active else 0,
+        "files": looks.describe(active),
+        "making": making
+        and {"id": making.pk, "state": making.state, "base": looks.files(making.base)},
+    }
+
+
+def owner():
+    """The name that the owner wants to be called, if it is written."""
+    return (
+        get_user_model()
+        .objects.values_list("first_name", flat=True)
+        .get(username="owner")
+    )
 
 
 def snapshot():
@@ -81,7 +107,12 @@ def snapshot():
         "move": waiting.pk if waiting else "",
         "paused": now["paused"],
         "drafts": Brief.objects.filter(state=Brief.State.REVIEW).count(),
+        "look": _look(),
         "steps": render_to_string("desk_steps.html", now),
+        "last": mission.pk if mission else "",
+        "home": render_to_string("desk_home.html", {"owner": owner()}),
+        "head": render_to_string("desk_head.html", now),
+        "examples": render_to_string("desk_examples.html", now),
         "screen": render_to_string("desk_screen.html", now),
     }
 
@@ -107,6 +138,9 @@ def act(request):
     try:
         if action == "start":
             missions.start(text, request.user)
+        elif action == "name":
+            request.user.first_name = " ".join(text.split())[:30]
+            request.user.save(update_fields=["first_name"])
         elif action in ("pause", "resume-worker"):
             services.set_paused(action == "pause", request.user)
         elif pk is None or not Mission.objects.filter(pk=pk).exists():

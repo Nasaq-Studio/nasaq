@@ -2,19 +2,21 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a09">
   <title>دخول · نَسَق</title>
   <link rel="icon" href="{% static 'nasaq.svg' %}">
-  <link rel="stylesheet" href="{% static 'studio.css' %}">
+  <link rel="stylesheet" href="{% static 'app.css' %}">
 </head>
-<body class="talk entry">
+<body class="door">
+  <header class="top"><span class="brand">{% include "mark.html" %}<span>نَسَق</span></span></header>
   <main class="signin">
-    <div class="portrait" aria-hidden="true"></div>
-    <div class="door">
-      <span class="sub">نَسَق</span>
-      <h1>أهلًا بيك</h1>
-      <p>ادخل علشان تشوف شغله وتوجّهه.</p>
-      <a class="enter" href="{% url 'idenplane:login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}" autofocus>Sign in with Idenplane →</a>
+    <div class="seat">{% static 'avatar/nasaq/portrait.webp' as portrait %}{% include "figure.html" %}</div>
+    <div class="enter">
+      <h1>أهلًا <em>برجوعك</em></h1>
+      <p>ادخل وشوف شغلك وصل لفين.</p>
+      <a class="primary" href="{% url 'idenplane:login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}" autofocus>دخول</a>
+      <small>الدخول عن طريق Idenplane</small>
     </div>
   </main>
 </body>

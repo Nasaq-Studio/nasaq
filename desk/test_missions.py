@@ -290,7 +290,10 @@ class PageTests(MissionSetup, TestCase):
 
     def test_one_page_follows_the_whole_work(self):
         self.assertContains(self.client.get("/"), 'id="now"')
-        self.assertIn("عايزني أشتغل على إيه", self.live()["screen"])
+        self.assertIn("نشتغل على إيه", self.live()["home"])
+        self.assertIn("data-example", self.live()["examples"])
+        self.assertEqual(self.act("name", text="  إسلام  ").status_code, 200)
+        self.assertIn("أهلًا يا <em>إسلام</em>", self.live()["home"])
         self.assertEqual(self.live()["mode"], "start")
         self.assertEqual(self.act("start", text=" ").status_code, 409)
         now = self.act("start", text="دوّر على شغل").json()

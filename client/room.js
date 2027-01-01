@@ -1,4 +1,3 @@
-import { mountAvatar } from './avatar.js';
 import { speak, silence, capture, voiceFor, prepareAudio } from './speech.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,14 +37,7 @@ picker.onchange = () => {
   }
   refresh();
 };
-const state = {
-  speaking: false,
-  thinking: false,
-  listening: false,
-  starting: false,
-  transcribing: false,
-  ready: false,
-};
+const { state } = window.nasaq; // The figure moves by this, on every screen.
 let recording,
   sound = true,
   lastSnapshot,
@@ -110,7 +102,7 @@ function display() {
               : state.ready
                 ? 'ready'
                 : 'starting';
-  $('stage').dataset.phase = phase;
+  document.body.dataset.phase = phase;
   $('state').textContent = {
     permission: 'مستني الميكروفون',
     listening: 'بسمعك',
@@ -457,14 +449,8 @@ $('sound').onclick = () => {
   $('sound').title = label;
   display();
 };
-$('expand').onclick = () => {
-  $('expand').setAttribute('aria-pressed', $('talkPane').classList.toggle('focus'));
-};
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !away() && !$('panel').open) {
-    stop();
-    if ($('talkPane').classList.contains('focus')) $('expand').click();
-  }
+  if (event.key === 'Escape' && !away()) stop();
 });
 window.addEventListener('pagehide', stop);
 $('project').onchange = () => {
@@ -682,8 +668,4 @@ document.addEventListener('talk:enter', () => {
 document.addEventListener('visibilitychange', () => {
   if (away()) stop();
   else refresh();
-});
-mountAvatar($('stage'), state).catch(() => {
-  $('stage').classList.add('fallback');
-  alertUser('الشكل ثلاثي الأبعاد مش شغال، والكلام شغال عادي.');
 });

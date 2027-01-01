@@ -1,5 +1,6 @@
 """Run on the host: python -m unittest discover -s ops"""
 
+import base64
 import json
 import os
 import sys
@@ -8,6 +9,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from itertools import pairwise
 from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
@@ -48,7 +50,7 @@ def item(kind, state="completed", **values):
 DONE = {"type": "turn.completed", "usage": {"input_tokens": 7, "output_tokens": 3}}
 
 
-class BridgeTests(unittest.TestCase):
+class Programs(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -87,6 +89,8 @@ class BridgeTests(unittest.TestCase):
             self.ask(*args, **kwargs)
         self.assertEqual(str(caught.exception), code)
 
+
+class BridgeTests(Programs):
     def test_claude_answer(self):
         reply = self.ask("claude_cli", [INIT, said("", "thinking"), result()])
         expected = {"text": "رد", "model": "claude-x"}
@@ -205,6 +209,78 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse((self.folder / "seen.json").exists())
 
 
+PNG = b"\x89PNG\r\n\x1a\npicture"
+THREAD = "01a2d09e-b39a-73c2-a5e5-96ad9877aaad"
+BEGIN = {"type": "thread.started", "thread_id": THREAD}
+
+
+def used(tool):
+    return item("tool_call", "started", tool=tool)
+
+
+class DrawingTests(Programs):
+    def setUp(self):
+        super().setUp()
+        self.home = self.folder / "codex"
+        self.made = self.home / "generated_images" / THREAD
+        self.enterContext(patch.dict(os.environ, {"CODEX_HOME": str(self.home)}))
+
+    def draw(self, events, picture=PNG, **changes):
+        if picture:
+            self.made.mkdir(parents=True, exist_ok=True)
+            (self.made / "call_1.png").write_bytes(picture)
+        request = {"images": [base64.b64encode(PNG).decode()] * 2} | changes
+        with patch("bridge.generate", bridge.draw):
+            return self.ask("codex_cli", events, **request)
+
+    def refuse_drawing(self, code, events, **changes):
+        with self.assertRaises(bridge.Failure) as caught:
+            self.draw(events, **changes)
+        self.assertEqual(str(caught.exception), code)
+
+    def test_the_picture_is_returned_and_deleted(self):
+        other = self.home / "generated_images" / "other"
+        other.mkdir(parents=True)
+        events = [BEGIN, used("exec"), used("image_generation"), DONE]
+        reply = self.draw(events)
+        self.assertEqual(base64.b64decode(reply["image"]), PNG)
+        self.assertEqual(reply["input_tokens"], 7)
+        self.assertFalse(self.made.exists())
+        self.assertTrue(other.exists())
+        text, arguments, _, folder, _ = self.seen()
+        self.assertIn("سؤال", text)
+        self.assertNotIn("سؤال", str(arguments))
+        self.assertEqual(arguments.count("--image"), 2)
+        self.assertEqual(arguments[-1], "-")
+        on = {b for a, b in pairwise(arguments) if a == "--enable"}
+        off = {b for a, b in pairwise(arguments) if a == "--disable"}
+        self.assertEqual(on, set(bridge.CODEX_DRAW))
+        self.assertEqual(off, set(bridge.CODEX_OFF) - on)
+        self.assertFalse(Path(folder).exists())
+
+    def test_other_tools_and_missing_pictures(self):
+        self.refuse_drawing("tool_use", [BEGIN, used("shell")])
+        self.assertFalse(self.made.exists(), "The picture is deleted after a failure")
+        self.refuse_drawing("no_image", [BEGIN, DONE], picture=None)
+        self.refuse_drawing("no_image", [DONE])
+        outside = {"type": "thread.started", "thread_id": "../../secret"}
+        self.refuse_drawing("incomplete", [outside, DONE])
+
+    def test_invalid_drawings_start_nothing(self):
+        for changes in (
+            {"images": []},
+            {"images": ["no base64!"]},
+            {"images": [base64.b64encode(b"<svg>").decode()]},
+            {"images": [None]},
+            {"images": ["iVBORw0KGgo="] * 5},
+            {"kind": "claude_cli"},
+            {"timeout": 9999},
+        ):
+            with self.subTest(changes):
+                self.refuse_drawing("invalid_request", [BEGIN], **changes)
+        self.assertFalse((self.folder / "seen.json").exists())
+
+
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.server = bridge.Server(("127.0.0.1", 0), bridge.Handler)
@@ -242,6 +318,9 @@ class ServerTests(unittest.TestCase):
             self.assertNotIn("PrivateText", str(logs.output))
             for body in (b"[]", b"nonsense", b"x" * (bridge.MAX_REQUEST + 1)):
                 self.assertEqual(self.call("/generate", body)[0], 400)
+        with patch("bridge.draw", return_value={"image": "x"}):
+            body = json.dumps({"images": "x" * bridge.MAX_REQUEST}).encode()
+            self.assertEqual(self.call("/draw", body), (200, {"image": "x"}))
         self.assertEqual(self.call("/other", b"{}")[0], 404)
         self.assertEqual(self.call("/models/bash")[1], {"error": "invalid_request"})
 

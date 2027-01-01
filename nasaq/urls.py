@@ -1,6 +1,6 @@
 from django.urls import include, path
 
-from desk import auth, portal, studio, views, work
+from desk import appearance, auth, portal, studio, views, work
 
 urlpatterns = [
     path("health/", views.health, name="health"),
@@ -30,6 +30,9 @@ urlpatterns = [
     path("work/lessons/", work.lessons, name="lessons"),
     path("work/<int:pk>/", work.mission, name="mission"),
     path("work/<int:pk>/page/<int:number>/", work.image, name="mission-image"),
+    path("look/<int:pk>/fitted/", appearance.fitted, name="look-fitted"),
+    path("look/<int:pk>/<str:part>/", appearance.file, name="look-file"),
+    path("admin/look/", appearance.index, name="look"),
     path("admin/browser/", portal.operator_page, name="operator"),
     path("admin/", portal.index, name="portal"),
     path("admin/usage/", portal.usage_page, name="usage"),

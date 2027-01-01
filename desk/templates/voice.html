@@ -1,12 +1,10 @@
 {% extends "base.html" %}
-{% load static %}
 {% block title %}الصوت{% endblock %}
 
 {% block content %}
 <div class="narrow">
   <a href="{% url 'portal' %}">→ كل البروفايدرز</a>
   <h1>الصوت</h1>
-  <div class="speaker"><img src="{% static 'avatar/portrait.png' %}" alt=""><p>هذا هو الشكل الذي سيتكلم بالصوت المختار. الشكل لا يتغير مع الصوت.</p></div>
   {% if not offered %}<p class="note">للأصوات المصرية <a href="{% url 'provider-new' %}?kind=azure_speech">أضف Azure Speech</a> بمفتاحك. إلى ذلك الحين تعمل الأصوات المحلية.</p>{% endif %}
   {% for item in items %}
   <section class="panel">

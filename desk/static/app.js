@@ -9,23 +9,29 @@ let now = JSON.parse($('now').textContent);
 
 // ——— The text box: one place to write, with one meaning at a time.
 const USES = {
-  start: ['اكتب المطلوب منه', 'ابدأ'],
-  tell: ['وجّهه وهو شغال', 'قوله'],
-  answer: ['جاوبه على سؤاله', 'جاوب'],
-  correct: ['عايز تعديل؟ قوله يغيّر إيه', 'صحّح له'],
+  start: ['اكتبلي عايزني أعمل إيه…', 'ابدأ'],
+  tell: ['وجّهني وأنا شغّال…', 'ابعت التوجيه'],
+  answer: ['اكتب إجابتك…', 'ابعت الإجابة'],
+  correct: ['عايزني أغيّر إيه؟', 'ابعت التعديل'],
 };
 const key = (data) => [data.mode, data.mission, data.move].join(':');
 let written = null; // The situation in which the owner began to write.
 let sending = false;
+let editing = false; // The owner asked to change what waits for approval.
 function showBox() {
   const fits = !written || key(written) === key(now);
   const use = written && !fits ? written : now;
-  $('say').hidden = !now.mode;
+  // Approving and reading a result need no writing, until the owner asks for it.
+  const quiet = body.dataset.state === 'approve' ? !editing : ['done', 'failed'].includes(body.dataset.state);
+  $('say').hidden = !now.mode || quiet;
   $('moved').hidden = fits;
   if (!now.mode) return;
   const [label, action] = USES[use.mode];
-  $('sayLabel').textContent = label;
-  $('saySend').textContent = sending ? 'لحظة…' : action;
+  words.placeholder = label;
+  words.setAttribute('aria-label', label);
+  $('saySend').title = action;
+  $('saySend').setAttribute('aria-label', action);
+  $('saySend').toggleAttribute('aria-busy', sending);
   $('saySend').disabled = sending || !fits || !words.value.trim();
   $('teach').hidden = use.mode === 'start';
   $('lesson').hidden = !$('remember').checked;
@@ -54,6 +60,7 @@ words.onkeydown = (event) => {
 $('say').onsubmit = async (event) => {
   event.preventDefault();
   if ($('saySend').disabled) return;
+  editing = false;
   const lesson = now.mode !== 'start' && $('remember').checked ? $('lesson').value : '';
   const data = { text: words.value, lesson };
   if (await act(written.mode, data, written)) {
@@ -72,12 +79,13 @@ function signedOut(response) {
   location.reload();
   return true;
 }
+const decisions = () => $('workPane').querySelectorAll('[data-act],[data-sure],[data-write]');
 async function act(action, data = {}, about = now) {
   if (sending) return false;
   sending = true;
   $('problem').textContent = '';
   showBox();
-  for (const button of screen_.querySelectorAll('button')) button.disabled = true;
+  for (const button of decisions()) button.disabled = true;
   let done = false;
   const turn = ++order;
   try {
@@ -95,25 +103,54 @@ async function act(action, data = {}, about = now) {
     $('problem').textContent = 'مفيش اتصال بنَسَق. جرّب تاني.';
   } finally {
     sending = false;
-    for (const button of screen_.querySelectorAll('button')) button.disabled = false;
+    for (const button of decisions()) button.disabled = false;
     showBox();
     if (!done) refresh();
   }
   return done;
 }
-screen_.onclick = (event) => {
+let cancelling;
+$('workPane').onclick = (event) => {
   const button = event.target.closest('button');
   if (!button) return;
   // The decision is about what is on the screen, even if something newer just arrived.
   const shown = button.closest('[data-mission]')?.dataset;
-  if (button.dataset.act) act(button.dataset.act, {}, { mission: shown?.mission ?? now.mission, move: shown?.move ?? now.move });
-  if ('write' in button.dataset) words.focus();
-  if ('example' in button.dataset) {
-    words.value = button.textContent;
-    words.dispatchEvent(new Event('input'));
+  const about = { mission: shown?.mission ?? now.mission, move: shown?.move ?? now.move };
+  if (button.dataset.act) act(button.dataset.act, {}, about);
+  if ('sure' in button.dataset) {
+    cancelling = about;
+    $('sure').showModal();
+  }
+  if ('write' in button.dataset) {
+    editing = true;
+    showBox();
+    place();
     words.focus();
   }
+  if ('new' in button.dataset) rest();
+  if (button.dataset.example) suggest(button.dataset.example);
 };
+$('sureYes').onclick = () => {
+  $('sure').close();
+  act('cancel', {}, cancelling);
+};
+$('sureNo').onclick = () => $('sure').close();
+function suggest(text) {
+  words.value = text;
+  words.dispatchEvent(new Event('input'));
+  words.focus();
+}
+// A finished mission leaves the desk when the owner has read it.
+const RESTED = 'nasaq.rested';
+let rested = localStorage.getItem(RESTED);
+function rest() {
+  localStorage.setItem(RESTED, (rested = String(now.last)));
+  show(now, ++order);
+  words.focus();
+}
+const resting = (data) =>
+  ['idle', 'cancelled'].includes(data.state) ||
+  (['done', 'failed'].includes(data.state) && rested === String(data.last));
 
 // ——— Live updates. Only what changed is replaced.
 function parse(html) {
@@ -157,6 +194,11 @@ steps.onscroll = () => {
 new ResizeObserver(() => atEnd && toEnd()).observe(steps);
 document.fonts.ready.then(() => atEnd && toEnd());
 let shownScreen, shownState;
+function showHead(html) {
+  if ($('head').dataset.sent === html) return;
+  $('head').dataset.sent = html;
+  $('head').innerHTML = html;
+}
 async function showScreen(data, turn) {
   if (data.screen === shownScreen) return;
   const next = parse(data.screen);
@@ -164,12 +206,14 @@ async function showScreen(data, turn) {
   const picture = next.querySelector('.shot img');
   if (picture && shownScreen) await Object.assign(new Image(), { src: picture.src }).decode().catch(() => {});
   if (turn < order) return;
-  const same = shownState === data.state;
+  const same = shownState === body.dataset.state;
   if (same) keepOpen(screen_, next);
+  screen_.classList.toggle('fresh', !same); // Only a new situation makes an entrance.
   screen_.replaceChildren(next);
   if (!same) screen_.scrollTop = 0;
   shownScreen = data.screen;
-  shownState = data.state;
+  shownState = body.dataset.state;
+  place();
 }
 const SAID = {
   ask: 'بيسألك سؤال',
@@ -181,9 +225,17 @@ function show(data, turn) {
   if (turn < order) return;
   const before = now;
   now = data;
-  body.dataset.state = data.state;
-  showSteps(data.steps);
-  showScreen(data, turn);
+  const home = resting(data);
+  const state = home ? 'idle' : data.state;
+  if (state !== body.dataset.state || before.move !== data.move) editing = false;
+  body.dataset.state = state;
+  body.classList.toggle('paused', data.paused);
+  showSteps(home ? '' : data.steps);
+  showHead(home ? data.home : data.head);
+  showScreen(home ? { ...data, screen: data.examples } : data, turn);
+  window.nasaq?.wear(data.look.files);
+  if (data.look.making?.state === 'fitting') makeLook(data.look.making);
+  place();
   showBox();
   const waits = data.state === 'ask' || data.state === 'approve';
   $('calls').hidden = !waits;
@@ -191,7 +243,8 @@ function show(data, turn) {
   const said = SAID[data.state] ?? '';
   if (before.state !== data.state || before.move !== data.move) $('spoken').textContent = said;
   $('drafts').hidden = !data.drafts;
-  $('drafts').textContent = `مسودات للمراجعة · ${data.drafts}`;
+  $('drafts').textContent = data.drafts;
+  $('drafts').title = `مسودات للمراجعة: ${data.drafts}`;
 }
 const name = document.title;
 async function refresh() {
@@ -219,22 +272,85 @@ async function refresh() {
 })();
 document.addEventListener('visibilitychange', () => document.hidden || refresh());
 
-// ——— Work or talk. The character loads when it is first needed.
-let loaded = false;
-function talk(on) {
-  $('workPane').hidden = on;
-  $('talkPane').hidden = !on;
-  $('toWork').setAttribute('aria-pressed', !on);
-  $('toTalk').setAttribute('aria-pressed', on);
-  if (on && !loaded) {
-    loaded = true;
-    document.head.append(Object.assign(document.createElement('script'), { src: body.dataset.talk }));
-  } else document.dispatchEvent(new Event(on ? 'talk:enter' : 'talk:leave'));
+// ——— One figure. Each view keeps a seat for it, and it travels there.
+function place() {
+  const seat = $({ work: 'workPane', talk: 'talkPane', panel: 'panel' }[body.dataset.view]).querySelector('.seat');
+  const { left, top, width } = seat.getBoundingClientRect();
+  if (!width) return;
+  const size = width * (Number(getComputedStyle(seat).getPropertyValue('--zoom')) || 1);
+  const figure = document.querySelector('.figure');
+  // Beside the other pages it stays in view while they scroll.
+  const scrolled = getComputedStyle(figure.parentElement).position === 'fixed' ? 0 : scrollY;
+  figure.style.transform =
+    `translate3d(${left + (width - size) / 2}px,${top + scrolled}px,0) scale(${size / 700})`;
+  window.nasaq?.detail(size / 700);
 }
-if ($('toTalk')) {
-  $('toTalk').onclick = () => talk(true);
-  $('toWork').onclick = () => talk(false);
+document.addEventListener('figure', place);
+const seats = new ResizeObserver(place);
+seats.observe($('desk'));
+for (const seat of document.querySelectorAll('.seat')) seats.observe(seat);
+requestAnimationFrame(() => requestAnimationFrame(() => body.classList.add('travel')));
+
+// ——— The look is fitted to the figure here, whichever view is open.
+let making;
+function lookTools() {
+  lookTools.ready ??= new Promise((done, fail) => {
+    const script = document.createElement('script');
+    script.src = body.dataset.look;
+    script.onload = () => done(window.nasaqLook);
+    script.onerror = () => {
+      lookTools.ready = undefined;
+      fail(Error('مقدرتش أحمّل أدوات الصورة. جرّب تاني.'));
+    };
+    document.head.append(script);
+  });
+  return lookTools.ready;
 }
+async function makeLook(look) {
+  if (making === look.id || !window.nasaq) return;
+  making = look.id;
+  const files = await (await lookTools()).finish(look, csrf).catch(() => null);
+  if (files) {
+    window.nasaq.wear(files);
+    notify('شكلك الجديد جاهز');
+  } else making = undefined;
+  refresh();
+  if (body.dataset.view === 'panel' && address?.endsWith('/admin/look/')) openPanel(address);
+}
+let quietly;
+function notify(text) {
+  $('toast').textContent = text;
+  $('toast').classList.add('show');
+  clearTimeout(quietly);
+  quietly = setTimeout(() => $('toast').classList.remove('show'), 3000);
+}
+
+// ——— Work, talk, or one of the other pages.
+const TABS = { work: 'toWork', talk: 'toTalk' };
+function view(next) {
+  const before = body.dataset.view;
+  if (before === next) return;
+  if (before === 'panel') closePanel();
+  body.dataset.view = next;
+  $('workPane').hidden = next !== 'work';
+  if ($('talkPane')) $('talkPane').hidden = next !== 'talk';
+  $('panel').hidden = next !== 'panel';
+  mark(TABS[next]);
+  scrollTo(0, 0);
+  place();
+  if (before === 'talk') document.dispatchEvent(new Event('talk:leave'));
+  if (next === 'talk') document.dispatchEvent(new Event('talk:enter'));
+  if (next === 'work') {
+    if (atEnd) toEnd();
+    refresh();
+  }
+}
+function mark(tab) {
+  for (const item of document.querySelectorAll('.top nav > *'))
+    item.id === tab ? item.setAttribute('aria-current', 'page') : item.removeAttribute('aria-current');
+}
+$('home').onclick = $('toWork').onclick = () => view('work');
+if ($('toTalk')) $('toTalk').onclick = $('talkInstead').onclick = () => view('talk');
 
 // ——— The panel shows every other page over this one.
 const panel = $('panel');
@@ -247,8 +363,8 @@ async function openPanel(target, options = {}) {
   const url = new URL(target, address ?? location.href);
   const mine = ++wanted;
   clearTimeout(watch);
-  if (!panel.open) {
-    panel.showModal();
+  if (body.dataset.view !== 'panel') {
+    view('panel');
     history.pushState({ panel: true }, '');
   }
   if (!options.quiet) panel.setAttribute('aria-busy', 'true');
@@ -262,13 +378,13 @@ async function openPanel(target, options = {}) {
     }
     const final = new URL(response.url);
     if (final.pathname === '/login/') return location.reload();
-    if (final.pathname === '/') return panel.close();
+    if (final.pathname === '/') return view('work');
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
     const main = page.querySelector('main');
     if (!main) throw Error('page');
     const live = main.querySelector('[data-live]');
     const old = inside.querySelector('[data-version]');
-    if (live) watch = setTimeout(() => panel.open && openPanel(address, { quiet: true }), 4000);
+    if (live) watch = setTimeout(() => !panel.hidden && openPanel(address, { quiet: true }), 4000);
     if (options.quiet && main.querySelector('[data-version]')?.dataset.version === old?.dataset.version) return;
     address = final.href;
     const style = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: body.dataset.panelCss });
@@ -276,10 +392,11 @@ async function openPanel(target, options = {}) {
     inside.querySelector('main')?.remove();
     inside.append(main);
     listenTo(main, address);
+    choosePhoto(main);
     const settings = final.pathname.startsWith('/admin/');
     $('panelTitle').textContent = settings ? 'الإعدادات' : 'شغله';
-    for (const nav of panel.querySelectorAll('nav')) nav.hidden = (nav.dataset.group === 'settings') !== settings;
-    const links = [...panel.querySelectorAll('nav:not([hidden]) a')];
+    mark(settings ? 'openSettings' : 'openWork');
+    const links = [...panel.querySelectorAll('nav a')];
     const best = links
       .filter((a) => final.pathname.startsWith(a.pathname))
       .sort((a, b) => b.pathname.length - a.pathname.length)[0];
@@ -288,13 +405,13 @@ async function openPanel(target, options = {}) {
       const mark = (url.hash || final.hash).slice(1);
       const place = mark && inside.getElementById(mark);
       if (place) place.scrollIntoView();
-      else $('panelBody').scrollTop = 0;
+      else scrollTo(0, 0);
       const first = main.querySelector('[role=status],[role=alert],.errorlist');
       if (first && options.method) first.scrollIntoView({ block: 'nearest' });
     }
   } catch {
     if (mine !== wanted || options.quiet) return;
-    const note = Object.assign(document.createElement('main'), { textContent: 'الصفحة ماتفتحتش. اقفل اللوحة وجرّب تاني.' });
+    const note = Object.assign(document.createElement('main'), { textContent: 'الصفحة ماتفتحتش. جرّب تاني.' });
     inside.querySelector('main')?.remove();
     inside.append(note);
   } finally {
@@ -308,11 +425,13 @@ function follow(event) {
   const url = new URL(link.getAttribute('href'), link.getRootNode() === inside ? address : location.href);
   if (!local(url) || url.pathname === '/' || link.target || link.hasAttribute('download')) return;
   event.preventDefault();
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   openPanel(url.href);
 }
 document.addEventListener('click', follow);
 inside.addEventListener('click', follow);
 inside.addEventListener('submit', (event) => {
+  if (event.defaultPrevented) return;
   event.preventDefault();
   const form = event.target;
   const url = new URL(form.getAttribute('action') || address, address);
@@ -322,26 +441,152 @@ inside.addEventListener('submit', (event) => {
     openPanel(url.href);
   } else if (!panel.hasAttribute('aria-busy')) openPanel(url.href, { method: 'POST', body: data });
 });
-$('closePanel').onclick = () => panel.close();
-panel.onclick = (event) => {
-  if (event.target === panel) panel.close(); // Outside the panel.
-};
-panel.onclose = () => {
+$('closePanel').onclick = () => view('work');
+function closePanel() {
   ++wanted;
   clearTimeout(watch);
   address = undefined;
   inside.querySelector('main')?.remove();
   panel.removeAttribute('aria-busy');
   if (history.state?.panel) history.back();
-  refresh(); // Settings may have changed.
-};
-addEventListener('popstate', () => panel.open && panel.close());
+}
+addEventListener('popstate', () => body.dataset.view === 'panel' && view('work'));
+for (const a of panel.querySelectorAll('nav a')) {
+  const icon = parse('<svg class="icon" aria-hidden="true"><use/></svg>').firstChild;
+  icon.firstChild.setAttribute('href', '#i-' + a.dataset.icon);
+  a.prepend(icon);
+}
 
+// ——— A photo is checked and cut here, before anything is sent.
+function choosePhoto(main) {
+  const form = main.querySelector('#photoForm');
+  if (!form) return;
+  const note = form.querySelector('[role=status]');
+  const go = form.querySelector('button[type=submit]');
+  const preview = form.querySelector('.preview');
+  let ready;
+  const check = () => (go.disabled = !ready || !form.mine.checked);
+  form.mine.onchange = check;
+  form.photo.onchange = async () => {
+    const file = form.photo.files[0];
+    ready = null;
+    check();
+    if (!file) return;
+    note.textContent = 'بدوّر على الوش في الصورة…';
+    try {
+      ready = await (await lookTools()).prepare(file);
+      preview.src = URL.createObjectURL(ready.close);
+      preview.hidden = false;
+      note.textContent = 'الصورة مناسبة.';
+    } catch (error) {
+      preview.hidden = true;
+      note.textContent = error.message;
+    }
+    check();
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (!ready || panel.hasAttribute('aria-busy')) return;
+    const data = new FormData(form, event.submitter);
+    data.set('photo', ready.photo, 'photo.webp');
+    data.set('close', ready.close, 'close.webp');
+    openPanel(address, { method: 'POST', body: data }).then(refresh);
+  };
+}
+
+// ——— Ctrl+K reaches every page and every action.
+const palette = $('palette');
+function commands() {
+  const list = [['desk', 'المكتب', () => view('work')]];
+  if ($('toTalk')) list.push(['audio', 'الكلام', () => view('talk')]);
+  if (body.dataset.state === 'active')
+    list.push(
+      now.paused
+        ? ['play', 'كمّل الشغل', () => act('resume-worker')]
+        : ['pause', 'وقّف الشغل مؤقتًا', () => act('pause')],
+    );
+  if (body.dataset.state === 'idle')
+    for (const item of parse(now.examples).querySelectorAll('[data-example]'))
+      list.push(['plus', item.textContent.trim(), () => (view('work'), suggest(item.dataset.example))]);
+  for (const a of panel.querySelectorAll('nav a'))
+    list.push([a.dataset.icon, a.childNodes[1].textContent.trim(), () => openPanel(a.href)]);
+  return list;
+}
+function openPalette() {
+  $('find').value = '';
+  $('results').replaceChildren(
+    ...commands().map(([icon, label, run]) => {
+      const button = parse('<button><svg class="icon" aria-hidden="true"><use/></svg></button>').firstChild;
+      button.querySelector('use').setAttribute('href', '#i-' + icon);
+      button.append(label);
+      button.onclick = () => {
+        palette.close();
+        run();
+      };
+      return button;
+    }),
+  );
+  $('nothing').hidden = true;
+  palette.showModal();
+}
+const plain = (text) => text.replace(/[\u064b-\u0652]/g, '').replace(/[أإآ]/g, 'ا').toLowerCase().trim();
+$('find').oninput = () => {
+  const items = [...$('results').children];
+  for (const item of items) item.hidden = !plain(item.textContent).includes(plain($('find').value));
+  $('nothing').hidden = items.some((item) => !item.hidden);
+};
+palette.onkeydown = (event) => {
+  const list = [...$('results').children].filter((item) => !item.hidden);
+  if (event.key === 'Enter' && event.target === $('find')) {
+    event.preventDefault();
+    list[0]?.click();
+  }
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  (list[list.indexOf(palette.ownerDocument.activeElement) + step] ?? $('find')).focus();
+};
+$('openPalette').onclick = openPalette;
+$('openAccount').onclick = () => $('account').showModal();
+$('nameForm').onsubmit = async (event) => {
+  event.preventDefault();
+  if (await act('name', { text: $('ownerName').value })) {
+    const name = $('ownerName').value.trim();
+    if (name) document.querySelector('.initial').textContent = [...name][0];
+    $('account').close();
+    notify(name ? 'تمام يا ' + name : 'اتحفظ');
+  }
+};
+for (const dialog of document.querySelectorAll('dialog')) {
+  // Behind a dialog the figure holds still, so the blur costs nothing.
+  new MutationObserver(() => window.nasaq && (window.nasaq.state.still = dialog.open)).observe(dialog, {
+    attributeFilter: ['open'],
+  });
+  dialog.onclick = (event) => event.target === dialog && dialog.close(); // Outside it.
+}
+document.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.code === 'KeyK') {
+    event.preventDefault();
+    palette.open ? palette.close() : document.querySelector('dialog[open]') || openPalette();
+  } else if (event.key === 'Escape' && !document.querySelector('dialog[open]')) view('work');
+});
+
+// ——— The first visit opens like a stage, once, and any key or press skips it.
+if (!sessionStorage.getItem('nasaq.opened') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  sessionStorage.setItem('nasaq.opened', '1');
+  body.classList.add('opening');
+  const skip = () => body.classList.remove('opening');
+  addEventListener('pointerdown', skip, { once: true });
+  addEventListener('keydown', skip, { once: true });
+  setTimeout(skip, 1600);
+}
+
+mark('toWork');
 show(now, ++order);
 {
   const query = new URLSearchParams(location.search);
   const asked = query.get('panel');
-  if (query.has('talk') && $('toTalk')) talk(true);
+  if (query.has('talk') && $('toTalk')) view('talk');
   if (location.search) history.replaceState(null, '', '/');
   if (asked) {
     const url = new URL(asked, location.href);

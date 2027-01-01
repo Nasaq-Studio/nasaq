@@ -14,6 +14,7 @@ from . import providers, usage
 from .adapters import (
     AnthropicAdapter,
     AzureSpeechAdapter,
+    DrawRequest,
     OpenAICompatibleAdapter,
     ProviderError,
     Request,
@@ -51,12 +52,16 @@ _slots = {}
 _slots_lock = Lock()
 
 
-def _slot(provider):
-    """Limit simultaneous calls. Local models and subscriptions take one at a time."""
+def _slot(provider, drawing=False):
+    """Limit simultaneous calls. Local models and subscriptions take one at a time.
+
+    A drawing takes minutes, so it has its own places and never holds up the work.
+    """
     single = providers.on_device(provider) or provider.is_subscription
+    places = 2 if drawing else 1 if single else 3
     with _slots_lock:
         return _slots.setdefault(
-            (provider.pk, single), BoundedSemaphore(1 if single else 3)
+            (provider.pk, single, drawing), BoundedSemaphore(places)
         )
 
 
@@ -72,14 +77,15 @@ def _send(entry, purpose, request, **limits):
     """Make one attempt within the spending limit and record what it used."""
     provider = entry.provider
     adapter = adapter_for(provider)
-    slot = _slot(provider)
+    drawing = isinstance(request, DrawRequest)
+    slot = _slot(provider, drawing)
     if not slot.acquire(blocking=False):
         raise ProviderError("busy")
     try:
         call = usage.reserve(entry, purpose, request, **limits)
         started = monotonic()
         try:
-            reply = adapter.generate(request)
+            reply = adapter.draw(request) if drawing else adapter.generate(request)
         except ProviderError as exc:
             usage.settle(call, started, exc.reply, exc)
             raise
@@ -115,6 +121,11 @@ def speak(entry, text, speed=0, purpose="speak"):
     return _send(entry, purpose, SpeechRequest(text, entry.identifier, speed))
 
 
+def draw(entry, prompt, images):
+    """Paint one picture. This takes a minute or two, so only the worker calls it."""
+    return _send(entry, "look", DrawRequest(prompt, tuple(images), entry.identifier))
+
+
 def list_models(provider):
     """Names offered by the provider, limited to what the form can store."""
     if providers.missing_key(provider):
@@ -132,6 +143,10 @@ def check_connection(entry):
     try:
         if provider.is_speech:
             speak(entry, "1 2 3", purpose="test")
+        elif providers.only_draws(entry):
+            # A picture would be billed. The list proves the key and the name.
+            if entry.identifier not in adapter_for(provider).list_models():
+                raise ProviderError("invalid_request")
         else:
             _send(
                 entry,

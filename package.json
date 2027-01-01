@@ -1,9 +1,10 @@
 {
   "private": true,
   "scripts": {
-    "build": "esbuild client/room.js --bundle --minify --target=es2021 --outfile=desk/static/room.js --legal-comments=inline"
+    "build": "esbuild client/figure.js client/room.js client/look.js --bundle --minify --target=es2021 --outdir=desk/static --legal-comments=inline --alias:@mediapipe/tasks-vision=./node_modules/@mediapipe/tasks-vision/vision_bundle.mjs"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.5.0",
     "esbuild": "0.25.12",
     "three": "0.180.0"
   }

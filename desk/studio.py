@@ -76,6 +76,7 @@ def room(request):
         "desk.html",
         {
             "now": work.snapshot(),
+            "owner": request.user.first_name,
             "project": project,
             "projects": projects,
             "history": history,

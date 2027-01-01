@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 
 // Keep the animation rig independent of how voice is produced.
 const shapes = [
@@ -76,15 +75,33 @@ function rotateWorld(bone) {
   };
 }
 
-export async function mountAvatar(stage, state) {
-  const canvas = stage.querySelector('canvas');
+// Move the points of the face to where they were fitted to the owner's photo.
+export function reshape(mesh, shape) {
+  const { position } = mesh.geometry.attributes;
+  if (shape.length !== position.count * 3) return; // Made for another figure.
+  for (let i = 0; i < shape.length; i++) position.array[i] += shape[i];
+  position.needsUpdate = true;
+}
+
+/** `files` holds the addresses of one look. `dress` may change it before it is shown. */
+export async function mountAvatar(
+  stage,
+  state,
+  files,
+  dress,
+  canvas = stage.querySelector('canvas'),
+) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     alpha: true,
     antialias: true,
     powerPreference: 'low-power',
   });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  let scale = 1; // How large the page shows it. Small places need fewer pixels.
+  const sharpen = () => renderer.setPixelRatio(Math.min(1.75, devicePixelRatio * scale));
+  sharpen();
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(28, 1, 1, 400);
   const manager = new THREE.LoadingManager();
@@ -96,17 +113,18 @@ export async function mountAvatar(stage, state) {
     load: () => new THREE.Texture(),
   });
   manager.setURLModifier(() => 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=');
-  const texture = new TGALoader();
-  const [model, body, face, hair, normal] = await Promise.all([
-    fetch(stage.dataset.model)
-      .then((r) => {
-        if (!r.ok) throw Error('Avatar asset unavailable');
-        return r.arrayBuffer();
-      })
-      .then((b) => new FBXLoader(manager).parse(b, '')),
-    ...['body', 'face', 'hair', 'normal'].map((k) => texture.loadAsync(stage.dataset[k])),
+  const texture = new THREE.TextureLoader();
+  const read = async (url) => {
+    const r = await fetch(url);
+    if (!r.ok) throw Error('Avatar asset unavailable');
+    return r.arrayBuffer();
+  };
+  const [model, shape, body, face, hair, normal] = await Promise.all([
+    read(files.model).then((b) => new FBXLoader(manager).parse(b, '')),
+    files.shape && read(files.shape).then((b) => new Float32Array(b)),
+    ...['body', 'face', 'hair', 'normal'].map((k) => files[k] && texture.loadAsync(files[k])),
   ]);
-  [body, face, hair].forEach((map) => {
+  [body, face, hair].filter(Boolean).forEach((map) => {
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
   });
@@ -115,25 +133,39 @@ export async function mountAvatar(stage, state) {
     if (node.isSkinnedMesh) mesh = node;
   });
   trimMorphs(mesh);
-  mesh.material = [
-    new THREE.MeshStandardMaterial({ map: body, roughness: 0.92 }),
-    new THREE.MeshStandardMaterial({
-      map: face,
-      normalMap: normal,
-      normalScale: new THREE.Vector2(0.48, 0.48),
-      roughness: 0.76,
-    }),
-    new THREE.MeshStandardMaterial({
-      map: hair,
-      side: THREE.DoubleSide,
-      transparent: true,
-      depthWrite: false,
-      opacity: 0.26,
-      alphaTest: 0.04,
-      roughness: 1,
-      color: 0xaea6a3,
-    }),
-  ];
+  if (shape) reshape(mesh, shape);
+  if (dress) await dress(mesh, face);
+  const skin = new THREE.MeshStandardMaterial({
+    map: face,
+    normalMap: normal,
+    normalScale: new THREE.Vector2(0.48, 0.48),
+    roughness: 0.76,
+  });
+  const clothes = new THREE.MeshStandardMaterial({ map: body, roughness: 0.62 });
+  // Flat on purpose: these are thin cards, and the edge lights would draw each one.
+  const strands = new THREE.MeshBasicMaterial({
+    map: hair,
+    visible: Boolean(hair),
+    side: THREE.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.7,
+    alphaTest: 0.04,
+    color: 0x59493a,
+  });
+  mesh.material = [mesh.material].flat().map(({ name }) =>
+    /opacity/i.test(name) ? strands : /head/i.test(name) ? skin : clothes,
+  );
+  // His hair is modelled as shells. Without shine, the edge lights leave it one dark shape.
+  skin.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+      float lit = smoothstep(.012, .07, dot(diffuseColor.rgb, vec3(.3, .6, .1)));
+      reflectedLight.directSpecular *= lit;
+      reflectedLight.directDiffuse *= mix(.55, 1., lit);`,
+    );
+  };
   scene.add(model);
   model.updateMatrixWorld(true);
   const rotate = (name) => rotateWorld(model.getObjectByName('Bip01_' + name));
@@ -142,28 +174,32 @@ export async function mountAvatar(stage, state) {
     spine = rotate('Spine2');
   rotate('L_UpperArm')(0, 0, -0.61);
   rotate('R_UpperArm')(0, 0, 0.61);
-  scene.add(new THREE.HemisphereLight(0xfff5f2, 0xad9aca, 1.25));
+  // A studio portrait: one soft key, and two gold lights that only draw the edges.
+  scene.add(new THREE.HemisphereLight(0xfff6ea, 0x2a2018, 0.75));
   for (const [color, power, x, y, z] of [
-    [0xffeddd, 2.05, 3, 5, 6],
-    [0xadbfff, 1.05, -4, 1, 3],
-    [0xb799ff, 3.6, -4, 2, -4],
-    [0x89dfff, 2.1, 4, 2, -4],
+    [0xfff3e4, 1.9, 2.6, 2.6, 5],
+    [0xffead0, 0.55, -4, 1, 4],
+    [0xffc06a, 4.6, -5, 1.1, -4.4],
+    [0xffd596, 3, 5, 1.3, -4.6],
   ]) {
     const light = new THREE.DirectionalLight(color, power);
     light.position.set(x, y, z);
     scene.add(light);
   }
+  // People differ in height. The frame follows the eyes.
+  const eyes = model.getObjectByName('Bip01_Head').getWorldPosition(new THREE.Vector3()).y + 7;
   function resize() {
     const w = stage.clientWidth,
       h = stage.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.position.set(0, 165, Math.max(138, 66 / camera.aspect));
-    camera.lookAt(0, 160, 0);
+    camera.position.set(0, eyes - 1, Math.max(138, 66 / camera.aspect));
+    camera.lookAt(0, eyes - 6, 0);
     camera.updateProjectionMatrix();
   }
-  new ResizeObserver(resize).observe(stage);
+  const watcher = new ResizeObserver(resize);
+  watcher.observe(stage);
   resize();
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -174,10 +210,11 @@ export async function mountAvatar(stage, state) {
     tilt = 0,
     active = 0;
   const target = {};
+  let frame;
   function tick(ms) {
-    requestAnimationFrame(tick);
+    frame = requestAnimationFrame(tick);
     const time = ms / 1000;
-    if (time - last < 0.032 || document.hidden || !stage.clientWidth) return;
+    if (time - last < 0.032 || document.hidden || state.still || !stage.clientWidth) return;
     const delta = Math.min(0.15, time - last);
     last = time;
     const talking = Boolean(state.speaking);
@@ -234,4 +271,31 @@ export async function mountAvatar(stage, state) {
   }
   tick(performance.now());
   stage.classList.add('ready');
+  return {
+    detail(next) {
+      if (next === scale) return;
+      scale = next;
+      sharpen();
+      resize();
+      renderer.render(scene, camera); // A resized canvas is empty until it is drawn.
+    },
+    /** A still picture of it, for the time before the 3D figure loads. */
+    async snapshot(width, height) {
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.position.z = Math.max(138, 66 / camera.aspect);
+      camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+      return new Promise((done) => canvas.toBlob(done, 'image/webp', 0.92));
+    },
+    dispose() {
+      cancelAnimationFrame(frame);
+      watcher.disconnect();
+      scene.traverse((node) => node.geometry?.dispose());
+      for (const map of [body, face, hair, normal]) map?.dispose();
+      for (const material of [skin, clothes, strands]) material.dispose();
+      renderer.dispose();
+    },
+  };
 }

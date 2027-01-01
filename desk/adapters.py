@@ -1,5 +1,7 @@
 """One interface for every provider. Replies are plain text and errors are codes."""
 
+import base64
+import binascii
 import json
 import re
 import unicodedata
@@ -21,6 +23,7 @@ from .providers import is_local, is_public_address
 ANTHROPIC_URL = "https://api.anthropic.com"
 CONNECT_TIMEOUT = 5
 MAX_BODY = 2_000_000
+MAX_DRAWING = 20_000_000
 STATUS_CODES = {
     401: "auth",
     402: "quota",
@@ -85,6 +88,43 @@ class Audio:
     output_tokens: int = 0
     request_id: str = ""
     call_id: int | None = None
+
+
+@dataclass(frozen=True)
+class DrawRequest:
+    """Change one picture with the help of the others, in the order of the prompt."""
+
+    prompt: str
+    images: tuple
+    model: str
+    timeout: float = 300
+
+
+@dataclass(frozen=True)
+class Drawing:
+    data: bytes
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    request_id: str = ""
+    call_id: int | None = None
+
+
+PICTURES = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpeg", b"RIFF": "webp"}
+
+
+def picture_type(data):
+    """`png`, `jpeg`, `webp`, or nothing for any other content."""
+    return next((kind for mark, kind in PICTURES.items() if data.startswith(mark)), "")
+
+
+def _picture(text):
+    try:
+        data = base64.b64decode(text, validate=True)
+    except (TypeError, ValueError, binascii.Error):
+        data = b""
+    if not picture_type(data):
+        raise ProviderError("no_image", lost=True)
+    return data
 
 
 class ProviderError(Exception):
@@ -217,7 +257,7 @@ class HttpAdapter:
             session.mount("https://", _PublicAdapter())
         return session
 
-    def _exchange(self, method, path, timeout, **content):
+    def _exchange(self, method, path, timeout, limit=MAX_BODY, **content):
         """Send one request and return the response with its whole body."""
         deadline = monotonic() + timeout
         try:
@@ -239,7 +279,7 @@ class HttpAdapter:
                     body += chunk
                     if monotonic() > deadline:
                         raise ProviderError("timeout", lost=True)
-                    if len(body) > MAX_BODY:
+                    if len(body) > limit:
                         raise ProviderError("incomplete", lost=True)
         except requests.ConnectTimeout:
             raise ProviderError("timeout") from None
@@ -251,8 +291,8 @@ class HttpAdapter:
             raise ProviderError("unavailable", lost=not unsent) from None
         return response, body
 
-    def _call(self, method, path, timeout, payload=None):
-        response, body = self._exchange(method, path, timeout, json=payload)
+    def _call(self, method, path, timeout, payload=None, **content):
+        response, body = self._exchange(method, path, timeout, json=payload, **content)
         try:
             data = json.loads(body)
         except ValueError:
@@ -314,6 +354,45 @@ class OpenAICompatibleAdapter(HttpAdapter):
         outcome = "done" if finish == "stop" else "incomplete"
         return _finish(reply, "refused" if refused else outcome)
 
+    def draw(self, request):
+        """OpenAI's image edits. The first picture that it returns is the answer."""
+        files = [
+            (
+                "image[]",
+                (
+                    f"{number}.{picture_type(image)}",
+                    image,
+                    f"image/{picture_type(image)}",
+                ),
+            )
+            for number, image in enumerate(request.images, 1)
+        ]
+        data, request_id = self._call(
+            "POST",
+            "/images/edits",
+            request.timeout,
+            limit=MAX_DRAWING,
+            data={
+                "model": request.model,
+                "prompt": request.prompt,
+                "size": "1024x1024",
+                "quality": "high",
+            },
+            files=files,
+        )
+        try:
+            picture = _picture(data["data"][0]["b64_json"])
+        except (KeyError, IndexError, TypeError):
+            raise ProviderError("no_image", lost=True) from None
+        usage = data.get("usage")
+        usage = usage if isinstance(usage, dict) else {}
+        return Drawing(
+            picture,
+            _count(usage.get("input_tokens")),
+            _count(usage.get("output_tokens")),
+            request_id,
+        )
+
 
 class AzureSpeechAdapter(HttpAdapter):
     """Voices of one Azure region. Microsoft stores neither the text nor the audio."""
@@ -360,16 +439,16 @@ class SubscriptionAdapter:
 
     CODES = frozenset(
         "auth quota rate_limited timeout unavailable invalid_request refused "
-        "incomplete busy tool_use not_installed".split()
+        "incomplete busy tool_use not_installed no_image".split()
     )
 
     def __init__(self, kind, url, token):
         self.kind = kind
         self.bridge = OpenAICompatibleAdapter(token, url)
 
-    def _call(self, method, path, timeout, payload=None):
+    def _call(self, method, path, timeout, payload=None, **content):
         try:
-            data, _ = self.bridge._call(method, path, timeout, payload)
+            data, _ = self.bridge._call(method, path, timeout, payload, **content)
         except ProviderError as exc:
             # The bridge reports provider problems in its body, so this is its own.
             code = "timeout" if exc.code == "timeout" and exc.lost else "bridge"
@@ -418,3 +497,23 @@ class SubscriptionAdapter:
             _count(data.get("output_tokens")),
         )
         return _finish(reply, "done")
+
+    def draw(self, request):
+        data = self._call(
+            "POST",
+            "/draw",
+            request.timeout + 30,
+            {
+                "kind": self.kind,
+                "model": request.model,
+                "prompt": request.prompt,
+                "images": [base64.b64encode(i).decode() for i in request.images],
+                "timeout": request.timeout,
+            },
+            limit=MAX_DRAWING,
+        )
+        return Drawing(
+            _picture(data.get("image")),
+            _count(data.get("input_tokens")),
+            _count(data.get("output_tokens")),
+        )

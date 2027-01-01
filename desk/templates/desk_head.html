@@ -1,0 +1,21 @@
+{% if state == "approve" %}
+<div data-mission="{{ mission.pk }}" data-move="{{ waiting.pk }}">
+  <p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>مستني موافقتك</p>
+  <h1>{% if waiting.detail.form.fields %}أبعت ده باسمك؟{% else %}أدوس على ده؟{% endif %}</h1>
+  <p class="why" dir="auto">{{ waiting.why }}</p>
+  <div class="actions"><button class="primary" data-act="approve"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>{% if waiting.detail.form.fields %}موافق، ابعت{% else %}موافق{% endif %}</button><button class="outline" data-write><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg>لا، عايز تعديل</button></div>
+  <button class="quiet" data-sure>إلغاء المهمة</button>
+</div>
+{% elif state == "ask" %}
+<p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>محتاج إجابتك</p><h1 class="asked" dir="auto">{{ waiting.detail.question|linebreaksbr }}</h1>
+{% elif state == "active" %}
+<p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>{% if paused %}واقف مؤقتًا{% else %}شغّال دلوقتي{% endif %}</p><h1 class="goal" dir="auto" title="{{ mission.goal }}">{{ mission.goal }}</h1>
+{% elif state == "done" %}
+<p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>خلص</p><h1>خلصت المهمة</h1><p class="goal" dir="auto">{{ mission.goal }}</p>
+<div class="actions"><button class="primary" data-new><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>مهمة جديدة</button><a class="outline" href="{% url 'mission' mission.pk %}"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>كل خطواته</a></div>
+{% elif state == "failed" %}
+<div data-mission="{{ mission.pk }}"><p class="status bad"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>وقف</p><h1>محتاج مساعدتك</h1><p class="why">{{ stopped }}</p>
+<div class="actions"><button class="primary" data-act="resume"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>كمّل من مكانه</button><button class="outline" data-new><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>مهمة جديدة</button></div></div>
+{% elif state == "setup" %}
+<p class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>خطوتين ونبدأ</p><h1>جهّزني الأول</h1><p class="why">مرة واحدة بس، وبعدها تكتبلي المطلوب وأبدأ.</p>
+{% endif %}

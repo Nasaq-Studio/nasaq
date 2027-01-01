@@ -1,40 +1,30 @@
 {% load usd %}
 {% if state == "setup" %}
-<section class="card">
-  <h1>جهّزه في خطوتين</h1>
-  <p>مرة واحدة بس، وبعدها تكتبله المطلوب ويبدأ.</p>
-  <ol class="setup">
-    <li class="{% if has_models %}ok{% endif %}"><div><h2>موديل يفكّر بيه</h2><p>{% if has_models %}جاهز.{% else %}ضيف اشتراك أو مفتاح، واختبر موديل وفعّله.{% endif %}</p></div>{% if not has_models %}<a class="main" href="{% url 'portal' %}">ضيف موديل</a>{% endif %}</li>
-    <li><div><h2>حسابه ومعلومات عنك</h2><p>{% if problem %}{{ problem }}{% else %}حساب الموقع، ومهاراتك وأسعارك، واسمحله بالمتصفح.{% endif %}</p></div><a class="{% if has_models %}main{% else %}quiet{% endif %}" href="{% url 'operator' %}">افتح الإعدادات</a></li>
-  </ol>
-</section>
+<ol class="setup">
+  <li class="{% if has_models %}ok{% endif %}"><div><h2>موديل يفكّر بيه</h2><p>{% if has_models %}جاهز.{% else %}ضيف اشتراك أو مفتاح، واختبر موديل وفعّله.{% endif %}</p></div>{% if has_models %}<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>{% else %}<a class="primary" href="{% url 'portal' %}">ضيف موديل</a>{% endif %}</li>
+  <li><div><h2>حسابه ومعلومات عنك</h2><p>{% if problem %}{{ problem }}{% else %}حساب الموقع، ومهاراتك وأسعارك، واسمحله بالمتصفح.{% endif %}</p></div><a class="{% if has_models %}primary{% else %}outline{% endif %}" href="{% url 'operator' %}">افتح الإعدادات</a></li>
+  <li><div><h2>شكله</h2><p>اختار شكل جاهز، أو ارفع صورتك يتعمل منها شكلك إنت.</p></div><a class="outline" href="{% url 'look' %}">اختار</a></li>
+</ol>
 {% elif state == "approve" %}
-<section class="card paper" data-mission="{{ mission.pk }}" data-move="{{ waiting.pk }}">
-  <header><span class="state wait">مستني موافقتك</span><h1>عايز يدوس «<bdi>{{ waiting.detail.form.button }}</bdi>»</h1><p dir="auto">في صفحة: <bdi>{{ mission.title }}</bdi></p><p class="why" dir="auto">{{ waiting.why }}</p></header>
-  {% if waiting.detail.form.fields %}<p>ده اللي هيتبعت بالظبط:</p>
-  <dl>{% for name, value in waiting.detail.form.fields %}<dt dir="auto">{{ name }}</dt><dd dir="auto">{{ value|default:"(فاضي)"|linebreaksbr }}</dd>{% endfor %}</dl>
-  {% else %}<p>الضغطة دي مفيهاش كلام هيتبعت.</p>{% endif %}
-  <details id="page-picture"><summary>شوف الصفحة نفسها</summary><img src="{% url 'mission-image' mission.pk mission.image_number %}" alt="صورة الصفحة: {{ mission.title }}"></details>
-  <footer><button class="main" data-act="approve">{% if waiting.detail.form.fields %}موافق، ابعت{% else %}موافق{% endif %}</button><button class="quiet" data-write>لا، عايز تعديل</button></footer>
-</section>
+<article class="paper" data-mission="{{ mission.pk }}" data-move="{{ waiting.pk }}">
+  <header><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg><b>{% if waiting.detail.form.fields %}ده اللي هيتبعت بالظبط{% else %}الضغطة دي مفيهاش كلام هيتبعت{% endif %}</b><span>زرار «<bdi>{{ waiting.detail.form.button }}</bdi>»</span></header>
+  <h2 dir="auto">{{ mission.title }}</h2>
+  {% if waiting.detail.form.fields %}<dl>{% for name, value in waiting.detail.form.fields %}<div class="{% if value|length > 70 %}long{% endif %}"><dt dir="auto">{{ name }}</dt><dd dir="auto">{{ value|default:"(فاضي)"|linebreaksbr }}</dd></div>{% endfor %}</dl>{% endif %}
+  {% if mission.image_number %}<details id="page-picture"><summary>شوف الصفحة نفسها</summary><img src="{% url 'mission-image' mission.pk mission.image_number %}" alt="صورة الصفحة: {{ mission.title }}"></details>{% endif %}
+</article>
 {% elif state == "done" or state == "failed" %}
-<section class="card" data-mission="{{ mission.pk }}">
-  {% if state == "done" %}<span class="state good">خلص</span><h1>النتيجة</h1><div class="result" dir="auto">{{ mission.summary|linebreaks }}</div>
-  {% else %}<span class="state bad">وقف</span><h1>محتاج مساعدتك</h1><p class="result">{{ stopped }}</p><button class="main" data-act="resume">كمّل من مكانه</button>{% endif %}
-  {% if sent %}<h2>اللي اتبعت باسمك</h2>{% for move in sent %}<details id="s{{ move.pk }}"><summary><bdi>{{ move.detail.form.button }}</bdi></summary><dl>{% for name, value in move.detail.form.fields %}<dt dir="auto">{{ name }}</dt><dd dir="auto">{{ value|default:"(فاضي)"|linebreaksbr }}</dd>{% endfor %}</dl></details>{% endfor %}{% endif %}
+<article class="paper" data-mission="{{ mission.pk }}">
+  <header><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg><b>{% if state == "done" %}النتيجة{% else %}المهمة{% endif %}</b>{% if cost %}<span>التكلفة <bdi>${{ cost|usd }}</bdi></span>{% endif %}</header>
+  <div class="result" dir="auto">{% if state == "done" %}{{ mission.summary|linebreaks }}{% else %}<p>{{ mission.goal }}</p>{% endif %}</div>
+  {% if sent %}<h2>اللي اتبعت باسمك</h2>{% for move in sent %}<details id="s{{ move.pk }}"><summary><bdi>{{ move.detail.form.button }}</bdi></summary><dl>{% for name, value in move.detail.form.fields %}<div class="{% if value|length > 70 %}long{% endif %}"><dt dir="auto">{{ name }}</dt><dd dir="auto">{{ value|default:"(فاضي)"|linebreaksbr }}</dd></div>{% endfor %}</dl></details>{% endfor %}{% endif %}
   {% if mission.image_number %}<details id="page-picture"><summary>آخر صفحة شافها</summary><img src="{% url 'mission-image' mission.pk mission.image_number %}" alt="صورة الصفحة: {{ mission.title }}"></details>{% endif %}
-  <p class="foot"><a href="{% url 'work' %}">علّمه حاجة من المهمة دي</a>{% if cost %} · التكلفة <bdi>${{ cost|usd }}</bdi>{% endif %}</p>
-</section>
+  <footer><a href="{% url 'work' %}">علّمه حاجة من المهمة دي</a></footer>
+</article>
 {% elif state == "active" or state == "ask" %}
 <figure class="browser">
-  <figcaption><i></i><i></i><i></i><span dir="auto">{{ mission.title|default:"بيفتح المتصفح" }}</span><b class="state {% if state == 'ask' %}wait{% elif paused %}{% else %}live{% endif %}">{% if state == "ask" %}مستني إجابتك{% elif paused %}واقف مؤقتًا{% else %}شغال دلوقتي{% endif %}</b></figcaption>
+  <figcaption><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><b>متصفح {{ name }}</b><span class="status"><svg class="dot" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>{% if state == "ask" %}مستني إجابتك{% elif paused %}واقف مؤقتًا{% else %}مباشر{% endif %}</span></figcaption>
+  <div class="address"><i></i><i></i><i></i><span dir="auto">{{ mission.title|default:"بيفتح المتصفح" }}</span></div>
   <div class="shot">{% if mission.image_number %}<img src="{% url 'mission-image' mission.pk mission.image_number %}" alt="الصفحة المفتوحة قدامه: {{ mission.title }}">{% else %}<p>ثواني والصفحة تظهر هنا.</p>{% endif %}</div>
-  <div class="tools"><button class="quiet" data-act="{% if paused %}resume-worker{% else %}pause{% endif %}">{% if paused %}كمّل{% else %}وقّفه مؤقتًا{% endif %}</button><button class="quiet danger" data-act="cancel">إلغاء المهمة</button></div>
+  <div class="bar">{% if state == "active" %}<button class="outline" data-act="{% if paused %}resume-worker{% else %}pause{% endif %}">{% if paused %}<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>كمّل{% else %}<svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg>وقّفه مؤقتًا{% endif %}</button>{% endif %}<button class="quiet" data-sure>إلغاء المهمة</button></div>
 </figure>
-{% else %}
-<section class="card start">
-  <h1>عايزني أشتغل على إيه؟</h1>
-  <p>اكتب المطلوب في المحادثة، أو ابدأ من مثال وعدّله.</p>
-  {% for example in examples %}<button class="example" data-example>{{ example }}</button>{% endfor %}
-</section>
 {% endif %}

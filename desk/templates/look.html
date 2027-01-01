@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}الشكل{% endblock %}
+{% block content %}
+<h1>الشكل</h1>
+<p>اختار شكل جاهز، أو ارفع صورتك والـ AI يعمل منها شكل ثلاثي الأبعاد ليك إنت.</p>
+
+{% if busy %}
+<section class="panel making" data-live data-version="{{ busy.pk }}-{{ busy.state }}">
+  <h2>شكلك {{ busy.get_state_display }}</h2>
+  <progress></progress>
+  <p>{% if busy.state == "drawing" %}{{ busy.entry.title }} بيرسم وشك ولبسك. بتاخد حوالي دقيقتين، وتقدر تكمل شغلك عادي.{% else %}الرسم خلص، وبيتركب على المجسم دلوقتي في المتصفح عندك. سيب الصفحة مفتوحة ثواني.{% endif %}</p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="look" value="{{ busy.pk }}"><button class="link danger" name="action" value="remove">إلغاء وحذف الصورة</button></form>
+</section>
+{% else %}
+<section class="panel" id="photo">
+  <h2>من صورتك</h2>
+  {% if entries %}
+  <form method="post" enctype="multipart/form-data" id="photoForm">
+    {% csrf_token %}<input type="hidden" name="action" value="create">
+    <div class="photo-pick">
+      <img class="preview" alt="الجزء اللي هيترسم منه الوش" hidden>
+      <div><label for="photoFile">الصورة</label><input type="file" id="photoFile" name="photo" accept="image/jpeg,image/png,image/webp" required>
+        <small>وشك من قدام، نور واضح، من غير نضارة شمس. لو لبسك باين هيترسم كمان.</small></div>
+    </div>
+    <p role="status"></p>
+    <fieldset><legend>أقرب جسم وشعر ليك</legend>
+      <div class="figures small">{% for item in figures %}<label><input type="radio" name="base" value="{{ item.figure.key }}" {% if item.figure.key == "suit-3" %}checked{% endif %}><img src="{{ item.files.portrait }}" alt="" loading="lazy"><span>{{ item.figure.name }}</span></label>{% endfor %}</div></fieldset>
+    <label for="entry">اللي هيرسم</label>
+    <select name="entry" id="entry">{% for entry in entries %}<option value="{{ entry.pk }}">{{ entry.title }}</option>{% endfor %}</select>
+    <div class="check"><input type="checkbox" name="mine" value="yes" id="mine" required><label for="mine">دي صورتي، وموافق تتبعت لـ OpenAI علشان الرسم</label></div>
+    <button type="submit" disabled>اعمل شكلي</button>
+    <small>رسمتين، واحدة للوش وواحدة للبس، من اشتراكك أو بسعر الـ API. الصورة بتتمسح من نَسَق أول ما الشكل يجهز.</small>
+  </form>
+  {% else %}
+  {% if asleep %}<p>الرسم بيحتاج Codex، وهو متوصّل عندك بس متعطّل. فعّل «{{ asleep.title }}» وارجع هنا.</p>
+  <div class="actions"><a class="button" href="{% url 'provider' asleep.provider_id %}">افتح {{ asleep.provider }}</a></div>
+  {% else %}<p>الرسم بيحتاج Codex. وصّل اشتراكك أو مفتاح OpenAI API، وفعّل الموديل، وارجع هنا.</p>
+  <div class="actions">{% if not production %}<a class="button" href="{% url 'provider-new' %}?kind=codex_cli">وصّل اشتراك Codex</a>{% endif %}<a class="button secondary" href="{% url 'provider-new' %}?kind=openai_compatible">استخدم مفتاح OpenAI</a></div>
+  <small>مع المفتاح، ضيف موديل صور اسمه بيبدأ بـ <code>gpt-image</code>.</small>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
+{% if painted %}
+<section class="panel">
+  <h2>اللي اتعمل من صورك</h2>
+  {% for row in painted %}
+  <div class="row painted">
+    <img src="{{ row.files.portrait }}" alt="" loading="lazy">
+    <div>{% if row.state == "ready" %}<strong>{% if row.active %}المستخدم دلوقتي{% else %}جاهز{% endif %}</strong>{% else %}<strong>ماكملش</strong><p role="alert">{{ row.problem }}</p>{% endif %}<small><bdi>{{ row.created_at|date:"Y-m-d H:i" }}</bdi></small></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="look" value="{{ row.pk }}">
+      {% if row.state == "failed" %}<button class="secondary" name="action" value="retry">أعد المحاولة</button>{% elif not row.active %}<button class="secondary" name="action" value="wear">استخدمه</button>{% endif %}
+      <button class="link danger" name="action" value="remove">احذفه</button></form>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>الأشكال الجاهزة</h2>
+  <form method="post" class="figures">{% csrf_token %}<input type="hidden" name="action" value="choose">
+    {% for item in figures %}<button name="base" value="{{ item.figure.key }}" {% if item.worn %}aria-pressed="true"{% else %}aria-pressed="false"{% endif %}><img src="{{ item.files.portrait }}" alt="" loading="lazy"><span>{{ item.figure.name }}{% if item.figure.key == default %}<small>الأساسي</small>{% endif %}</span></button>{% endfor %}
+  </form>
+</section>
+{% endblock %}
