@@ -2,7 +2,7 @@ import unicodedata
 
 from django import forms
 
-from .models import Brief, Fact, ModelEntry, Persona, Project, Routine
+from .models import Brief, Fact, ModelEntry, Persona, Project, Routine, Watcher
 
 
 class ProjectForm(forms.Form):
@@ -308,6 +308,34 @@ class RoutineForm(forms.Form):
         label="أول مرة الساعة كام؟",
         initial="09:00",
         widget=forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+    )
+
+
+class WatcherForm(forms.Form):
+    enabled = forms.BooleanField(label="تابع لوحدك", required=False)
+    every = forms.TypedChoiceField(
+        label="يبص كل قد إيه؟", choices=Watcher.EVERY, coerce=int
+    )
+    primary = ModelChoice(
+        None,
+        label="مين يفهم التغيير؟",
+        empty_label="نفس موديل المتصفح",
+        required=False,
+        help_text="بيشتغل بس لما حاجة تتغيّر، فموديل سريع ورخيص يكفي.",
+    )
+
+    def __init__(self, *args, entries, current, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["primary"].queryset = model_rows(entries, current)
+
+
+class WatchForm(forms.Form):
+    name = forms.CharField(label="اسمها", max_length=100)
+    address = forms.CharField(
+        label="عنوانها",
+        max_length=400,
+        widget=forms.TextInput(attrs={"dir": "ltr", "placeholder": "/messages/"}),
+        help_text="تقدر تلزق اللينك كامل من متصفحك.",
     )
 
 

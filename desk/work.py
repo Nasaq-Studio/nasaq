@@ -29,10 +29,31 @@ from django.views.decorators.http import (
     require_POST,
 )
 
-from . import files, identity, looks, missions, permits, routines, services, usage
+from . import (
+    files,
+    identity,
+    looks,
+    missions,
+    permits,
+    routines,
+    services,
+    usage,
+    watching,
+)
 from .errors import describe
-from .forms import RoutineForm
-from .models import Brief, File, Lesson, Mission, Move, Permit, Routine, Runtime
+from .forms import RoutineForm, WatcherForm, WatchForm
+from .models import (
+    Brief,
+    File,
+    Lesson,
+    Mission,
+    Move,
+    Notice,
+    Permit,
+    Routine,
+    Runtime,
+    Watch,
+)
 from .services import Conflict
 from .views import page
 
@@ -104,7 +125,11 @@ def situation():
             move for move in moves if move.detail.get("form") and move.state == "done"
         ],
         "cost": usage.mission_cost(mission) if mission else 0,
-        "lessons": Lesson.objects.filter(active=True).count(),
+        "lessons": Lesson.objects.filter(active=True, watching=False).count(),
+        "noticed": mission and mission.notices.first(),
+        "unread": list(watching.unread()[:2]),
+        "watching": watching.settings().enabled
+        and Watch.objects.filter(state="active").count(),
         "examples": EXAMPLES,
         "line": Mission.objects.filter(state="queued").count(),
         "today": _today(),
@@ -146,6 +171,8 @@ def snapshot():
         "mission": mission.pk if mission and now["mode"] not in ("", "start") else "",
         "move": waiting.pk if waiting else "",
         "paused": now["paused"],
+        "notice": now["unread"][0].pk if now["unread"] else 0,
+        "notice_text": now["unread"][0].text if now["unread"] else "",
         "drafts": Brief.objects.filter(state=Brief.State.REVIEW).count(),
         "look": _look(),
         "steps": render_to_string("desk_steps.html", now),
@@ -183,6 +210,9 @@ def act(request):
             request.user.save(update_fields=["first_name"])
         elif action in ("pause", "resume-worker"):
             services.set_paused(action == "pause", request.user)
+        elif action == "read":
+            # Only what the page showed.
+            watching.unread().filter(pk=_number(text)).update(read=True)
         elif pk is None or not Mission.objects.filter(pk=pk).exists():
             return HttpResponseBadRequest()
         elif action == "tell":
@@ -210,13 +240,16 @@ def act(request):
 def index(request):
     """Earlier missions, and what the owner taught."""
     rows = (
-        Mission.objects.defer("image").annotate(number=Count("moves")).order_by("-pk")
+        Mission.objects.defer("image")
+        .annotate(number=Count("moves"))
+        .prefetch_related("notices")
+        .order_by("-pk")
     )
     return page(
         request,
         "work.html",
         rows=Paginator(rows, 10).get_page(request.GET.get("page")),
-        lessons=Lesson.objects.filter(active=True),
+        lessons=Lesson.objects.filter(active=True, watching=False),
         sent=len(missions.lessons()),
     )
 
@@ -268,6 +301,112 @@ def schedule(request):
     rows = Routine.objects.filter(active=True).annotate(runs=Count("missions"))
     enabled = missions.settings().enabled
     return page(request, "routines.html", form=form, rows=rows, enabled=enabled)
+
+
+def _watch_action(request, action, pk):
+    """Do what one button says. Return the words that confirm it, or nothing."""
+    actor = request.user
+    if action == "explore":
+        watching.explore(actor)
+        return "هيستكشف الموقع ويقترح عليك هنا. تقدر تتابعه من المكتب."
+    if action == "check":
+        watching.check_now()
+        return "هيبص خلال ثواني."
+    if action == "accept":
+        pks = [_number(value) for value in request.POST.getlist("page")]
+        pks = [value for value in pks if value]
+        if not pks:
+            raise Conflict("علّم على صفحة واحدة على الأقل.")
+        watching.accept(pks, actor)
+        return "تمام، بدأ يتابعهم."
+    if pk is None:
+        return ""
+    if action == "remove":
+        watching.remove(pk, actor)
+        return "مش هيتابعها تاني."
+    if action == "calm":
+        watching.calm(pk)
+        return "هياخد باله من كل حاجة في الصفحة دي تاني."
+    if action == "forget":
+        Lesson.objects.filter(pk=pk, watching=True).update(active=False)
+        return "اتشالت القاعدة."
+    if action in watching.RULES:
+        get_object_or_404(Notice, pk=pk)
+        watching.teach(pk, action, actor)
+        return "اتعلّمها." if action != "act" else "اتعلّمها، وبدأ فيها."
+    return ""
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def watch(request):
+    """The pages that he keeps an eye on, and what he noticed."""
+    row = watching.settings()
+    action = request.POST.get("action", "")
+    form = WatcherForm(
+        request.POST if action == "save" else None,
+        entries=missions.models(),
+        current=row.primary,
+        label_suffix="",
+        initial={
+            "enabled": row.enabled,
+            "every": row.every,
+            "primary": row.primary_id,
+        },
+    )
+    page_form = WatchForm(
+        request.POST if action == "add" else None, prefix="page", label_suffix=""
+    )
+    if request.method == "POST":
+        filled = {"save": form, "add": page_form}.get(action)
+        try:
+            if action == "rule":
+                missions.teach(request.POST.get("body", ""), watching=True)
+                said = "حُفظت القاعدة."
+            elif not filled:
+                said = _watch_action(
+                    request, action, _number(request.POST.get("pk", ""))
+                )
+                if not said:
+                    return HttpResponseBadRequest()
+            elif not filled.is_valid():
+                said = ""
+            elif action == "save":
+                watching.save_settings(request.user, **form.cleaned_data)
+                said = "اتحفظت."
+            else:
+                watching.add(**page_form.cleaned_data, actor=request.user)
+                said = "اتضافت."
+        except Conflict as exc:
+            if filled:
+                filled.add_error(None, str(exc))
+            else:
+                messages.error(request, str(exc))
+                return redirect("watching")
+        else:
+            if said:
+                messages.success(request, said)
+                return redirect("watching")
+    notices = Notice.objects.select_related("mission").defer("mission__image")
+    notices = list(notices[:30])
+    if request.method == "GET":  # The owner is reading them here.
+        watching.unread().filter(pk__in=[item.pk for item in notices]).update(read=True)
+    pages = list(watching.open_pages())
+    for item in pages:
+        item.problem = describe(item.error, None)
+    return page(
+        request,
+        "watching.html",
+        form=form,
+        page_form=page_form,
+        row=row,
+        problem=describe(row.error, None)
+        or (watching.problem(row) if row.enabled else ""),
+        active=[item for item in pages if item.state == Watch.State.ACTIVE],
+        suggested=[item for item in pages if item.state == Watch.State.SUGGESTED],
+        rules=Lesson.objects.filter(active=True, watching=True),
+        notices=notices,
+    )
 
 
 @never_cache
