@@ -43,30 +43,8 @@ small { display:block; font-size:14px }
 .stats a:nth-child(2) b { color:var(--purple) }
 .columns { grid-template-columns:minmax(0,2fr) minmax(280px,1fr); align-items:start }
 aside,.columns > div { display:grid; gap:18px; min-width:0 }
-.profile {
-  background:linear-gradient(90deg,transparent 24%,#0e0c34 48%,#231859),url(identity.png) -100px top / 340px auto no-repeat,#0e0c34;
-  padding-left:42%; color:white;
-}
-.profile h2 { font-size:32px; margin-top:6px }
-.profile p,.profile small { color:#e1dbff }
-.profile .tag { background:#c7bdff25; color:#eeeaff }
-.welcome {
-  margin:7vh auto; max-width:880px; border-radius:24px; overflow:hidden;
-  display:grid; grid-template-columns:1fr 1.15fr;
-  background:white; border:1px solid var(--edge); box-shadow:0 15px 60px #24106b0e;
-}
-.cover {
-  grid-column:2; grid-row:1; display:flex; flex-direction:column; justify-content:end;
-  background:linear-gradient(transparent 48%,#0a0929 94%),url(identity.png) center top / cover;
-  padding:32px; color:white;
-}
-.cover span { font-size:36px; font-weight:700 }
-.cover p { color:#dedbff; margin:0 }
-.signin { padding:50px 36px }
-.signin h1 { margin-top:10px }
-.signin button { width:100% }
 .narrow { max-width:720px; margin:auto }
-.narrow .panel { margin-top:18px }
+.narrow .panel,main > .panel { margin-top:18px }
 button,.button {
   display:inline-flex; justify-content:center; align-items:center; padding:10px 21px;
   font:600 16px/1.6 Plex,Arial,sans-serif; background:var(--purple); color:white;
@@ -139,26 +117,19 @@ details[open] + .decisions { display:none }
   .columns { grid-template-columns:1fr }
   .stats { grid-template-columns:repeat(2,1fr) }
   .bar { gap:16px }
-  .profile { padding-left:45% }
 }
 @media (max-width:620px) {
   .bar { gap:8px; padding:8px 0 }
   nav { order:3; width:100%; justify-content:space-between; gap:4px; font-size:14px }
   .logo { font-size:25px }
   main { padding-block:22px }
-  .panel:not(.profile) { padding:17px }
+  .panel { padding:17px }
   .stats a { padding:12px; font-size:14px }
   .line { gap:9px }
   h1 { font-size:26px }
   .empty { padding:32px 4px }
   .decisions { gap:6px }
   .decisions button { font-size:14px; padding:9px }
-  .profile { background-position:left,-112px top }
-  .welcome { display:block; margin-top:0 }
-  .cover { height:165px; padding:16px; background-size:cover,auto 130%; background-color:#0a0929; background-repeat:no-repeat }
-  .cover span { font-size:24px }
-  .cover p { font-size:14px }
-  .signin { padding:24px }
 }
 
 .seen { display: block; max-width: 100%; border: 1px solid #0002; border-radius: 6px; }

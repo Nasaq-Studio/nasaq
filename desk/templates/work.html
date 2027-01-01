@@ -1,33 +1,22 @@
 {% extends "base.html" %}
-{% block title %}الشغل{% endblock %}
+{% block title %}المهام والدروس{% endblock %}
 {% block content %}
-<div class="line"><h1>الشغل</h1><a href="{% url 'operator' %}">إعدادات المتصفح</a></div>
-<p>يدخل {{ identity.name_ar }} بمتصفحه إلى موقع التدريب ويشتغل بحساب الفري لانسر. أي إرسال ينتظر موافقتك، وكل تصحيح منك يتعلّمه.</p>
-{% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
-{% if runtime.paused %}<p role="alert">العامل متوقف مؤقتًا، فلن تتحرك المهام قبل استئنافه من مساحة العمل.</p>{% endif %}
-<div class="columns">
-  <div>
-    <section class="panel"><h2>مهمة جديدة</h2>
-      {% if not operator.enabled %}<p>فعّل المتصفح أولًا من <a href="{% url 'operator' %}">الإعدادات</a>.</p>
-      {% elif open %}<p>هناك مهمة مفتوحة. تبدأ التالية بعد انتهائها.</p>
-      {% else %}{% include "form.html" with submit="ابدأ المهمة" %}{% endif %}
-    </section>
-    <section class="panel"><h2>المهام</h2>
-      {% for row in rows %}
-      <a class="row line" href="{% url 'mission' row.pk %}">
-        <span><strong dir="auto">{{ row.goal|truncatechars:110 }}</strong><small><bdi>{{ row.created_at|date:"Y-m-d H:i" }}</bdi> · الخطوات: {{ row.number }}</small></span>
-        <span class="tag {% if row.state == 'done' %}accepted{% elif row.state == 'waiting' %}review{% elif row.state == 'failed' %}failed{% endif %}">{{ row.get_state_display }}</span>
-      </a>
-      {% empty %}<p>لا توجد مهام بعد.</p>{% endfor %}
-      {% include "pager.html" %}
-    </section>
-  </div>
-  <aside><section class="panel"><h2>ما تعلّمه منك · {{ lessons|length }}</h2>
-    {% if sent < lessons|length %}<p role="alert">الدروس أكبر من المساحة، فيصل أحدث {{ sent }} فقط.</p>{% endif %}
-    {% for row in lessons %}<div class="row"><span dir="auto">{{ row.body }}</span>
-      <form method="post" action="{% url 'lessons' %}">{% csrf_token %}<button class="link danger" name="retire" value="{{ row.pk }}" aria-label="استبعاد: {{ row.body }}">استبعاد</button></form></div>
-    {% empty %}<p>لا شيء بعد. صحّح له أثناء المهام، أو أضف قاعدة من هنا.</p>{% endfor %}
-    <form method="post" action="{% url 'lessons' %}">{% csrf_token %}<label for="lesson">قاعدة جديدة</label><textarea id="lesson" name="body" rows="3" maxlength="500" required dir="auto"></textarea><button>علّمه</button></form>
-  </section></aside>
-</div>
+<h1>المهام والدروس</h1>
+<section class="panel"><h2>اللي اتعلّمه منك · {{ lessons|length }}</h2>
+  <p>القواعد دي بتوصله في كل مهمة. اكتبها بشكل عام، مش عن شغلانة واحدة.</p>
+  {% if sent < lessons|length %}<p role="alert">الدروس أكبر من المساحة، فبيوصله أحدث {{ sent }} بس.</p>{% endif %}
+  {% for row in lessons %}<div class="row line"><span dir="auto">{{ row.body }}</span>
+    <form method="post" action="{% url 'lessons' %}">{% csrf_token %}<button class="link danger" name="retire" value="{{ row.pk }}" aria-label="شيل الدرس: {{ row.body }}">شيله</button></form></div>
+  {% empty %}<p>لسه مفيش دروس.</p>{% endfor %}
+  <form method="post" action="{% url 'lessons' %}">{% csrf_token %}<label for="lesson">درس جديد</label><textarea id="lesson" name="body" rows="2" maxlength="500" required dir="auto" placeholder="مثال: ماتقدّمش على شغل أقل من 150 دولار"></textarea><button>علّمه</button></form>
+</section>
+<section class="panel"><h2>المهام</h2>
+  {% for row in rows %}
+  <a class="row line" href="{% url 'mission' row.pk %}">
+    <span><strong dir="auto">{{ row.goal|truncatechars:110 }}</strong><small><bdi>{{ row.created_at|date:"Y-m-d H:i" }}</bdi> · الخطوات: {{ row.number }}</small></span>
+    <span class="tag {% if row.state == 'done' %}accepted{% elif row.state == 'waiting' %}review{% elif row.state == 'failed' %}failed{% endif %}">{{ row.get_state_display }}</span>
+  </a>
+  {% empty %}<p>لا توجد مهام بعد.</p>{% endfor %}
+  {% include "pager.html" %}
+</section>
 {% endblock %}

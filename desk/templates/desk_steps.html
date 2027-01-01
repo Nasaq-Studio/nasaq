@@ -1,0 +1,25 @@
+{% if mission and state != "setup" %}
+  <div class="msg me" id="m-goal"><p dir="auto">{{ mission.goal }}</p></div>
+  {% for move in moves %}
+    {% if move.kind == "told" %}
+    <div class="msg me" id="m{{ move.pk }}"><p dir="auto">{{ move.reply }}</p></div>
+    {% elif move.kind == "ask" %}
+    <div class="msg him{% if move.state == 'waiting' %} now{% endif %}" id="m{{ move.pk }}"><small>{% if move.state == "waiting" %}بيسألك{% else %}سألك{% endif %}</small><p dir="auto">{{ move.detail.question|linebreaksbr }}</p></div>
+    {% else %}
+    <div class="msg him{% if move.state == 'waiting' %} now{% endif %}" id="m{{ move.pk }}">
+      {% if move.kind == "finish" %}<p>خلصت. النتيجة قدامك في الشاشة.</p>
+      {% elif move.kind == "confused" %}<p>معرفتش أحدد الخطوة الجاية، فهحاول تاني.</p>
+      {% else %}<p dir="auto">{{ move.why }}</p>
+      <small>{% if move.kind == "fill" %}كتب في {{ move.detail.fields|length }} خانات{% elif move.kind == "back" %}رجع للصفحة اللي قبلها{% elif move.state == "waiting" %}مستني موافقتك على «<bdi>{{ move.detail.form.button }}</bdi>»{% elif move.state == "approved" or move.state == "running" %}وافقت، وبيبعت دلوقتي{% elif move.detail.form and move.state == "done" %}✓ وافقت وبعت «<bdi>{{ move.detail.form.button }}</bdi>»{% elif move.state == "refused" %}رفضت «<bdi>{{ move.detail.form.button }}</bdi>»{% else %}ضغط «<bdi>{{ move.detail.name }}</bdi>»{% endif %}</small>{% endif %}
+      {% if move.kind == "fill" %}<details id="d{{ move.pk }}"><summary>شوف اللي كتبه</summary><dl>{% for field in move.detail.fields %}<dt dir="auto">{{ field.name }}</dt><dd dir="auto">{{ field.text|linebreaksbr }}</dd>{% endfor %}</dl></details>{% endif %}
+      {% if move.problem %}<p class="bad">{{ move.problem }}</p>{% endif %}
+    </div>
+    {% endif %}
+    {% if move.reply and move.kind != "told" %}<div class="msg me" id="r{{ move.pk }}"><p dir="auto">{{ move.reply }}</p></div>{% endif %}
+  {% endfor %}
+  {% if state == "active" %}<div class="msg him busy" id="m-busy"><p>{% if paused %}واقف مؤقتًا. دوس «كمّل» علشان أكمل.{% elif not online %}مفيش رد من برنامج العامل. اتأكد إن نَسَق شغال.{% elif not moves %}بفتح المتصفح وبسجّل الدخول<i></i>{% else %}بقرا الصفحة وبفكّر<i></i>{% endif %}</p></div>{% endif %}
+  {% if state == "failed" %}<div class="msg him" id="m-end"><p class="bad">وقفت: {{ stopped }}</p></div>{% endif %}
+  {% if state == "cancelled" %}<div class="msg him" id="m-end"><p>لغيت المهمة دي. اكتبلي اللي عايزه بعدها.</p></div>{% endif %}
+{% else %}
+  <div class="msg him" id="m-hello"><p>{% if state == "setup" %}أهلًا. محتاجك تجهّزني الأول، والخطوات قدامك في الشاشة.{% else %}أهلًا. قولي عايزني أعمل إيه، وهتشوف كل خطوة وسببها هنا. مش هبعت حاجة من غير موافقتك.{% endif %}</p></div>
+{% endif %}

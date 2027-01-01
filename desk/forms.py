@@ -331,15 +331,6 @@ class OperatorForm(forms.Form):
         self.fields["primary"].queryset = model_rows(entries, current)
 
 
-class MissionForm(forms.Form):
-    goal = forms.CharField(
-        label="المهمة",
-        max_length=1000,
-        widget=forms.Textarea(attrs={"rows": 3}),
-        initial="دوّر على شغل مناسب، واقرأ الشغلانة كاملة، وقدّم على أنسب واحدة. لو مفيش مناسب قول ليه.",
-    )
-
-
 class VoiceForm(forms.Form):
     entry = ModelChoice(None, label="الصوت", required=False)
     speed = forms.IntegerField(

@@ -30,7 +30,7 @@ class StudioTests(TestCase):
         self.assertEqual(self.client.get(path).status_code, 405)
         self.assertEqual(self.send("").status_code, 400)
         self.assertEqual(self.send("x" * 1201).status_code, 400)
-        self.assertContains(self.client.get("/"), "Talk to Nasaq")
+        self.assertContains(self.client.get("/"), "اتكلم مع نَسَق")
 
     def test_request_replay_is_idempotent(self):
         key = uuid4()

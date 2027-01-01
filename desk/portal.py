@@ -433,7 +433,7 @@ def operator_page(request):
             form.add_error(None, problem(exc))
         else:
             messages.success(request, "حُفظت إعدادات المتصفح.")
-            return redirect("work")
+            return redirect("operator")
     return portal_page(
         request,
         "operator.html",

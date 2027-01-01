@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_not_required
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import path, reverse
 from django.utils.http import urlencode
@@ -88,6 +89,10 @@ def confirmed(view):
         if posted:
             messages.error(request, "انتهت مدة التأكيد ولم يُحفظ التغيير.")
         query = urlencode({"next": request.get_full_path(), "max_age": OPEN_FOR})
-        return redirect(f"{reverse('idenplane:login')}?{query}")
+        url = f"{reverse('idenplane:login')}?{query}"
+        if request.headers.get("X-Panel"):
+            # A background request cannot follow a redirect to another site.
+            return JsonResponse({"sign_in": url}, status=401)
+        return redirect(url)
 
     return never_cache(sensitive_post_parameters()(wrapper))

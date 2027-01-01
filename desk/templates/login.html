@@ -1,19 +1,19 @@
 {% load static %}<!doctype html>
-<html lang="en">
+<html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in · Nasaq Studio</title>
+  <title>دخول · نَسَق</title>
   <link rel="icon" href="{% static 'nasaq.svg' %}">
   <link rel="stylesheet" href="{% static 'studio.css' %}">
 </head>
-<body class="entry">
+<body class="talk entry">
   <main class="signin">
     <div class="portrait" aria-hidden="true"></div>
     <div class="door">
-      <span class="sub">Nasaq · Private AI Studio</span>
-      <h1>Talk to Nasaq</h1>
-      <p>Meet your AI, talk through ideas and review his work.</p>
+      <span class="sub">نَسَق</span>
+      <h1>أهلًا بيك</h1>
+      <p>ادخل علشان تشوف شغله وتوجّهه.</p>
       <a class="enter" href="{% url 'idenplane:login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}" autofocus>Sign in with Idenplane →</a>
     </div>
   </main>

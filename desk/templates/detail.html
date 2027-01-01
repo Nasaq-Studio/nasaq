@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% load markup static usd %}
 {% block title %}{{ brief.reference }}{% endblock %}
-{% block head %}{% if brief.state == 'queued' %}<noscript><meta http-equiv="refresh" content="8"></noscript><script src="{% static 'live.js' %}" defer></script>{% endif %}{% endblock %}
+
 {% block content %}
 <div id="request" data-version="{{ version }}"{% if brief.state == 'queued' %} data-live{% endif %}>
-<a href="{% url 'home' %}">→ مساحة العمل</a>
+<a href="{% url 'home' %}">→ المسودات</a>
 <div class="line"><h1>{{ brief.reference }}</h1><span class="tag {{ brief.state }}">{{ brief.get_state_display }}</span></div>
 <p><a href="{% url 'memory' brief.project_id %}">{{ brief.project }}</a> · {{ brief.get_service_display }}</p>
 <div class="columns">
   <section class="panel">
     {% if brief.state == 'queued' and working %}
       <h2>الفريق يعمل على الطلب</h2>
-      {% if runtime.paused %}<p>العامل متوقف مؤقتًا. يمكنك استئنافه من مساحة العمل.</p>
+      {% if runtime.paused %}<p>العامل متوقف مؤقتًا. يمكنك استئنافه من صفحة المسودات.</p>
       {% elif not online %}<p>لم تصل نبضة حديثة من العامل. تحقّق من تشغيله.</p>
       {% else %}<p>تتحدّث الصفحة تلقائيًا، وتظهر المسودة هنا عند اكتمال الخطوات.</p>{% endif %}
       <form method="post" action="{% url 'team-control' run.pk %}">{% csrf_token %}<button class="secondary danger" name="action" value="cancel">إلغاء قبل الخطوة التالية</button></form>
@@ -24,7 +24,7 @@
       </div>
     {% elif brief.state == 'queued' %}
       <h2>الطلب في قائمة الانتظار</h2>
-      {% if runtime.paused %}<p>العامل متوقف مؤقتًا. يمكنك استئنافه من مساحة العمل.</p>
+      {% if runtime.paused %}<p>العامل متوقف مؤقتًا. يمكنك استئنافه من صفحة المسودات.</p>
       {% elif not online %}<p>لم تصل نبضة حديثة من العامل. تحقّق من تشغيله.</p>
       {% else %}<p>ستظهر المسودة هنا تلقائيًا بعد تجهيزها.</p>{% endif %}
       <a href="{% url 'detail' brief.pk %}">تحديث الحالة</a>
