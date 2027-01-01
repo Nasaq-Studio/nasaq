@@ -93,7 +93,7 @@ services:
     restart: unless-stopped
     networks: [identity]
   auth:
-    image: idenplane/idenplane:1.8.0@sha256:92decd32d99272fa6e4de01927b22870fa318364f8fe4a46cfe14bb642015468
+    image: idenplane/idenplane:1.9.0@sha256:49390f6b2c36c415724f5061226b58cd8a382b9bf9612a546acc64c4abee8e5a
     # It reads settings only from the environment, so the files are loaded here.
     entrypoint: ["/bin/sh", "-ec"]
     command:

@@ -153,7 +153,7 @@ docker compose stop
 
 ### تسجيل الدخول عبر Idenplane
 
-لا يحفظ نَسَق كلمات مرور. يشغّل `compose.yaml` نسخة [Idenplane](https://idenplane.com) 1.8.0 على جهازك بقاعدة بيانات منفصلة، ويقرأ `ops/idenplane.json` مرة واحدة عند أول تشغيل لإنشاء الـ realm والمستخدم `owner`.
+لا يحفظ نَسَق كلمات مرور. يشغّل `compose.yaml` نسخة [Idenplane](https://idenplane.com) 1.9.0 على جهازك بقاعدة بيانات منفصلة، ويقرأ `ops/idenplane.json` مرة واحدة عند أول تشغيل لإنشاء الـ realm والمستخدم `owner`.
 
 - **حسابك** على `http://auth.localhost:18082/realms/nasaq/account`، ومنه تغيّر كلمة المرور وتفعّل التحقق بخطوتين وتنهي جلسات الأجهزة.
 - **لوحة إدارة Idenplane** على `http://auth.localhost:18082/console`. اسم المستخدم `admin` وكلمة المرور في `.local/auth_admin_password`. تطلب تفعيل التحقق بخطوتين عند أول دخول.
@@ -161,7 +161,7 @@ docker compose stop
 - لربط المالك بحساب آخر، احذف الربط القديم ثم أعطِ الحساب الجديد الدور وادخل به:
   `docker compose exec web python manage.py shell -c "from idenplane.integrations.django.models import Identity; Identity.objects.all().delete()"`
 - سحب الدور لا ينهي جلسة مفتوحة. أنهِها من لوحة Idenplane أيضًا.
-- لا يوجد خادم بريد، فلا يعمل «Forgot password». أعد تعيين كلمة المرور من لوحة الإدارة.
+- لا يوجد خادم بريد، فلا يظهر رابط «Forgot password». أعد تعيين كلمة المرور من لوحة الإدارة.
 - العنوان يعمل بـ HTTP لأنه مقيد بالجهاز. يرفض نَسَق هذا في الإنتاج.
 - النسخ الاحتياطي يحتاج قاعدة `auth-db` مع الملفين `.local/auth_secret_key` و`.local/auth_salt`. دونهما لا تُقرأ الأسرار المخزنة فيها.
 
