@@ -537,6 +537,9 @@ class Mission(models.Model):
     )
     state = models.CharField(max_length=12, choices=State, default=State.ACTIVE)
     error = models.CharField(max_length=20, blank=True)
+    # A fault that may pass, such as no connection. He tries again by himself.
+    tries = models.PositiveSmallIntegerField(default=0)  # In a row.
+    retry_at = models.DateTimeField(null=True)
     summary = models.TextField(blank=True)
     max_moves = models.PositiveSmallIntegerField()
     max_cost = models.PositiveBigIntegerField()

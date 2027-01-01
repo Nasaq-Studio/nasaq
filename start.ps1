@@ -1,4 +1,4 @@
-param([switch]$Test, [switch]$LocalModel, [switch]$Subscriptions)
+param([switch]$Test, [switch]$LocalModel, [switch]$Subscriptions, [switch]$AtSignIn, [switch]$NotAtSignIn)
 
 function Invoke-ProjectPython {
     if (Get-Command uv -ErrorAction SilentlyContinue) {
@@ -9,6 +9,25 @@ function Invoke-ProjectPython {
 }
 
 $ErrorActionPreference = "Stop"
+
+# The subscription service stops with the computer. This starts it when you sign in to Windows.
+$shortcut = Join-Path ([Environment]::GetFolderPath("Startup")) "Nasaq subscriptions.lnk"
+if ($NotAtSignIn) {
+    if (Test-Path $shortcut) { Remove-Item $shortcut }
+    Write-Host "The subscription service will not start with Windows."
+    return
+}
+if ($AtSignIn) {
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+    $link.TargetPath = (Get-Command powershell.exe).Source
+    $command = if (Get-Command uv -ErrorAction SilentlyContinue) { "uv run --no-project --python 3.12 python" } else { "python" }
+    $link.Arguments = "-NoProfile -WindowStyle Hidden -Command `"$command ops/bridge.py start`""
+    $link.WorkingDirectory = $PSScriptRoot
+    $link.WindowStyle = 7
+    $link.Save()
+    Write-Host "The subscription service will start when you sign in to Windows. Undo: .\start.ps1 -NotAtSignIn"
+    return
+}
 Push-Location $PSScriptRoot
 try {
     Invoke-ProjectPython ops/setup_secrets.py
