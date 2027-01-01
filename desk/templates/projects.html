@@ -2,12 +2,13 @@
 {% block title %}المشاريع والذاكرة{% endblock %}
 {% block content %}
 <h1>المشاريع والذاكرة</h1>
-<p>لكل مشروع سجل مستقل. يستخدم العامل فقط المعلومات المسجّلة في المشروع المختار.</p>
+<p>لكل مشروع ملاحظات مستقلة، وتُضاف إليها الملاحظات العامة.</p>
 <div class="columns">
   <section class="panel">
     <h2>المشاريع</h2>
+    <a class="row line" href="{% url 'general-memory' %}"><strong>ملاحظات عامة لكل المشاريع</strong><span>ملاحظات · {{ general }} ←</span></a>
     {% for item in rows %}
-      <a class="row line" href="{% url 'memory' item.pk %}"><strong>{{ item }}</strong><span>معلومات نشطة · {{ item.active_count }} ←</span></a>
+      <a class="row line" href="{% url 'memory' item.pk %}"><strong>{{ item }}</strong><span>ملاحظات · {{ item.active_count }} ←</span></a>
     {% empty %}<p>لا توجد مشاريع بعد.</p>{% endfor %}
   </section>
   <section class="panel"><h2>مشروع جديد</h2>{% include "form.html" with submit="إنشاء مشروع" %}</section>

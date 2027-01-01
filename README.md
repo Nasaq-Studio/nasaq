@@ -38,8 +38,8 @@ Changes apply to the next message, without a restart. The selector above the cha
 
 ### What a model receives
 
-- The system instructions, your message or speech transcript, and up to four recent exchanges in the current project since a note was last retired. This includes exchanges answered by a different provider. Raw microphone audio stays local.
-- Excerpts of up to five active notes, only if you allowed that provider to see notes. This starts off. Turning it off also excludes earlier replies that were written with notes. It cannot recall what was already sent.
+- The system instructions, your message or speech transcript, and up to 12 recent exchanges (four for a local model) in the current project since a note was last retired. This includes exchanges answered by a different provider. Raw microphone audio stays local.
+- Your active notes for that project and the general ones, up to 16 KB, only if you allowed that provider to see notes. This starts off. Turning it off also excludes earlier replies that were written with notes. It cannot recall what was already sent.
 - Exchanges answered by a model on a private address are never sent to an outside provider. If you choose an outside provider as the fallback of a local model, it does receive your new message.
 - Refreshing a studio draft sends its request to the current draft model.
 
@@ -75,7 +75,7 @@ The upgrade adds the former Qwen and DeepSeek choices as disabled providers if y
 
 - `client/` contains the 3D rig, microphone and playback code. The web image uses the bundled `desk/static/room.js`. After changing JavaScript run `npm ci`, `npm run build`, then `.\start.ps1`. The model is [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/tree/0943055db6ec570bcef9f2c8b41c9e5467c808f9) Male Adult 04, rendered with [Three.js](https://github.com/mrdoob/three.js). MIT notices are in `desk/static/avatar/`.
 - `ops/models.py` verifies the downloads. [Multilingual Whisper base](https://huggingface.co/ggerganov/whisper.cpp) runs through [pywhispercpp](https://github.com/absadiki/pywhispercpp) in the web process. The app processes audio in memory. The text of completed exchanges stays in PostgreSQL.
-- `desk/studio.py` handles authenticated requests. `desk/commands.py` recognizes explicit requests. `desk/conversation.py` checks permissions and writes completed exchanges, notes and drafts. `desk/inference.py` picks the model and its fallback, and uses up to four recent chat or draft exchanges since a note was last retired and excerpts from up to five active notes. The page restores 40 exchanges. Retiring a note does not erase historical records. Keep sensitive data out of this single-owner development instance.
+- `desk/studio.py` handles authenticated requests. `desk/commands.py` recognizes explicit requests. `desk/conversation.py` checks permissions and writes completed exchanges, notes and drafts. `desk/inference.py` picks the model and its fallback, and uses up to 12 recent exchanges since a note was last retired (four for a local model) and the notes that `desk/memory.py` selects. The page restores 40 exchanges. Retiring a note does not erase historical records. Keep sensitive data out of this single-owner development instance.
 
 ## مساحة العمل المحلية
 
@@ -179,6 +179,7 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 | `desk/agent.py` | توليد النص بخطوات محددة دون تشغيل أي مدخل كتعليمات |
 | `desk/models.py` و`desk/migrations/` | بنية البيانات وقيود التفرد وترقيات المخطط |
 | `desk/services.py` | قفل الطلبات، إدارة الذاكرة والإصدارات، القرار وسجل الأحداث في معاملات ذرية |
+| `desk/memory.py` | اختيار الملاحظات التي تصل إلى كل موديل، والبحث فيها |
 | `desk/management/commands/` | تهيئة المالك وأمر العامل |
 | `desk/providers.py` و`desk/vault.py` | إعدادات البروفايدرز وقاعدة البيئة وتشفير المفاتيح |
 | `desk/adapters.py` و`desk/gateway.py` | الاتصال بالبروفايدرز وتوحيد الردود والأخطاء وتسجيل الاستهلاك |
@@ -203,7 +204,8 @@ uv pip compile requirements.in --universal --python-version 3.12 --generate-hash
 
 ## حدود الإصدار
 
-- الذاكرة أحدث خمس حقائق نشطة للمشروع. الاستبعاد يمنع الاستخدام اللاحق ويُبقي النسخ الماضية للمراجعة.
+- تُرسل كل ملاحظات المشروع والملاحظات العامة ما دامت ضمن 16 كيلوبايت (2.2 للموديل المحلي). إذا زادت تصل المثبّتة، ثم الأقرب لكلمات الرسالة، ثم الأحدث. البحث بتشابه الحروف، فلا يعرف المرادفات. تثبيت الملاحظة المهمة يضمن وصولها ما دامت المثبّتة تتسع.
+- الاستبعاد والتعديل يمنعان استخدام النص القديم لاحقًا ويُبقيان النسخ الماضية للمراجعة. أي تغيير في ملاحظة يلزم إعادة إعداد المسودات المنتظرة، وتغيير ملاحظة عامة يشمل كل المشاريع.
 - تغيير اسم الشخصية يغيّر الإفصاح، فيُرفض اعتماد المسودات السابقة حتى يُعاد إعدادها. تغيير الأسلوب لا يوقفها. تحتفظ كل مسودة بنص الإفصاح وقت إنشائها.
 - المالك هو المستخدم الوحيد. يستطيع مسؤول القاعدة تعديل سجل النشاط المحلي. يتطلب دعم عدة مالكين آلية إضافية لعزل بياناتهم.
 - ينشئ العامل القوالب القصيرة داخل معاملة. يستدعي الاستوديو الموديل قبل المعاملة، ثم يتحقق من إصدار الذاكرة وحالة الإيقاف قبل حفظ المسودة. راجع الأقسام 10 و11 و15 من [التقرير التفاعلي](digital-human-technical-blueprint.html).

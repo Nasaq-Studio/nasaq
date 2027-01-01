@@ -4,7 +4,7 @@ import re
 
 from django.db import transaction
 
-from . import commands, delegation, identity, inference, services
+from . import commands, delegation, identity, inference, memory, services
 from .models import Brief, Project, Run, Runtime, Step, Turn
 
 
@@ -16,7 +16,7 @@ def activity(project):
         "online": services.worker_online(),
         "queued": project.briefs.filter(state=Brief.State.QUEUED).count(),
         "review": project.briefs.filter(state=Brief.State.REVIEW).count(),
-        "memory": project.facts.filter(active=True).count(),
+        "memory": memory.notes(project).count(),
         "latest": {
             "id": latest.pk,
             "reference": latest.reference,
@@ -125,7 +125,7 @@ def reply(project, request_id, prompt, language, actor, *, entry=None):
         if draft and Runtime.objects.get(pk=1).paused:
             raise services.Conflict("paused")
         # Never hold a transaction or lock across network I/O.
-        facts = list(project.facts.filter(active=True)[:5])
+        facts = list(memory.notes(project))
         if not draft and entry is None:
             written = delegation.respond(project, prompt, language, facts)
         if written is None:
@@ -146,10 +146,7 @@ def reply(project, request_id, prompt, language, actor, *, entry=None):
             return previous
         if current.memory_version != project.memory_version:
             raise services.Conflict("stale")
-        if (
-            kind == "memory"
-            and not current.facts.filter(body=note, active=True).exists()
-        ):
+        if kind == "memory" and not memory.notes(current).filter(body=note).exists():
             services.update_memory(
                 current.pk, actor, body=note, source="Owner · Nasaq Studio"
             )

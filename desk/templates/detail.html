@@ -74,8 +74,9 @@
     </div>{% endif %}
     <div class="panel"><h2>نص الطلب</h2><div class="text">{{ brief.body }}</div></div>
     {% if draft %}<div class="panel"><h2>مصادر المسودة</h2>
-      {% for fact in draft.evidence.all %}<p>{{ fact.body }}<br><small>{{ fact.source }}{% if not fact.active %} · مستبعدة حاليًا{% endif %}</small></p>
-      {% empty %}<p>نص الطلب فقط</p>{% endfor %}
+      {% with sources=draft.evidence.all %}{% if sources %}<details id="sources"{% if sources|length < 6 %} open{% endif %}><summary>الملاحظات المتاحة وقت الكتابة · {{ sources|length }}</summary>
+      {% for fact in sources %}<p>{{ fact.body }}<br><small>{{ fact.source }}{% if not fact.project_id %} · عامة{% endif %}{% if not fact.active %} · مستبعدة حاليًا{% endif %}</small></p>{% endfor %}</details>
+      {% else %}<p>نص الطلب فقط</p>{% endif %}{% endwith %}
       <small>الهوية · <bdi>{{ draft.identity_version }}</bdi></small>
     </div>{% endif %}
     <div class="panel"><h2>سجل الطلب</h2>

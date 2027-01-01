@@ -7,10 +7,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import delegation, identity, services, usage
+from . import delegation, identity, memory, services, usage
 from .errors import describe
 from .forms import BriefForm, FactForm, ProjectForm, ReviewForm
-from .models import Brief, Event, Project, Run, Runtime
+from .models import Brief, Event, Fact, Project, Run, Runtime
 
 
 @login_not_required
@@ -61,12 +61,14 @@ def projects(request):
     rows = Project.objects.annotate(
         active_count=Count("facts", filter=Q(facts__active=True))
     ).order_by("-pk")
-    return page(request, "projects.html", rows=rows, form=form)
+    general = memory.notes(None).count()
+    return page(request, "projects.html", rows=rows, form=form, general=general)
 
 
 @require_http_methods(["GET", "POST"])
-def memory(request, pk):
-    project = get_object_or_404(Project, pk=pk)
+def project_memory(request, pk=None):
+    """Notes of one project, or the general ones when there is no project."""
+    project = get_object_or_404(Project, pk=pk) if pk else None
     form = FactForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         try:
@@ -74,25 +76,57 @@ def memory(request, pk):
         except services.Conflict as exc:
             form.add_error(None, str(exc))
         else:
-            messages.success(request, "حُفظت المعلومة في ذاكرة المشروع.")
-            return redirect("memory", pk=pk)
+            messages.success(request, "حُفظت الملاحظة.")
+            return redirect(request.path)
+    everything = list(memory.notes(project))
+    own = [fact for fact in everything if fact.project_id == pk]
+    sure = {fact.pk for fact in memory.select(everything, "")}
+    if len(sure) < len(everything):  # Beyond the pinned ones, the message decides.
+        sure = {fact.pk for fact in everything if fact.pinned and fact.pk in sure}
+    query = request.GET.get("q", "").strip()[:100]
+    used = sum(map(memory.size, everything))
     return page(
         request,
         "memory.html",
         project=project,
         form=form,
-        facts=project.facts.filter(active=True),
+        q=query,
+        rows=Paginator(memory.search(own, query), 30).get_page(request.GET.get("page")),
+        total=len(own),
+        shared=len(everything) - len(own),
+        waiting={fact.pk for fact in everything} - sure,
+        used=used,
+        room=memory.OUTSIDE_BYTES,
+        local_room=memory.LOCAL_BYTES,
+        fits_locally=used <= memory.LOCAL_BYTES,
     )
 
 
 @require_POST
-def retire(request, pk, fact_id):
-    get_object_or_404(Project, pk=pk)
+def note(request, pk):
+    fact = get_object_or_404(Fact, pk=pk)
+    action = request.POST.get("action")
     try:
-        services.update_memory(pk, request.user, fact_id=fact_id)
+        if action in ("pin", "unpin"):
+            services.pin(pk, action == "pin")
+        elif action == "retire":
+            services.update_memory(fact.project_id, request.user, fact_id=pk)
+            messages.success(request, "استُبعدت الملاحظة.")
+        elif action == "edit":
+            form = FactForm(request.POST)
+            if not form.is_valid():
+                raise services.Conflict("لم يُحفظ التعديل. اكتب الملاحظة ومصدرها.")
+            services.update_memory(
+                fact.project_id, request.user, fact_id=pk, **form.cleaned_data
+            )
+            messages.success(request, "حُفظ التعديل.")
+        else:
+            return HttpResponseBadRequest()
     except services.Conflict as exc:
         messages.error(request, str(exc))
-    return redirect("memory", pk=pk)
+    if fact.project_id:
+        return redirect("memory", pk=fact.project_id)
+    return redirect("general-memory")
 
 
 @require_http_methods(["GET", "POST"])

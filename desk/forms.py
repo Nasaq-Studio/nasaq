@@ -32,7 +32,7 @@ class FactForm(forms.ModelForm):
     class Meta:
         model = Fact
         fields = ("body", "source")
-        labels = {"body": "معلومة موثّقة", "source": "مصدر المعلومة"}
+        labels = {"body": "الملاحظة", "source": "المصدر"}
         widgets = {"body": forms.Textarea(attrs={"rows": 3})}
 
 

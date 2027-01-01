@@ -1,20 +1,44 @@
 {% extends "base.html" %}
-{% block title %}ذاكرة المشروع{% endblock %}
+{% block title %}{% if project %}ذاكرة المشروع{% else %}الملاحظات العامة{% endif %}{% endblock %}
 {% block content %}
 <a href="{% url 'projects' %}">→ كل المشاريع</a>
-<div class="line"><h1>{{ project }}</h1><a class="button" href="{% url 'new' %}?project={{ project.pk }}">＋ طلب جديد</a></div>
-<p>يستخدم {{ identity.name_ar }} أحدث خمس معلومات نشطة. عند الاستبعاد تبقى النسخ السابقة محفوظة لأغراض المراجعة.</p>
+<div class="line"><h1>{% if project %}{{ project }}{% else %}الملاحظات العامة{% endif %}</h1>{% if project %}<a class="button" href="{% url 'new' %}?project={{ project.pk }}">＋ طلب جديد</a>{% endif %}</div>
+<p>{% if project %}يستخدمها {{ identity.name_ar }} في هذا المشروع فقط.{% else %}يستخدمها {{ identity.name_ar }} في كل المشاريع. أي تغيير هنا يلزم إعادة إعداد المسودات المنتظرة في كل المشاريع.{% endif %} لا تصل إلا إلى البروفايدرز التي سمحت لها بالملاحظات.</p>
 <div class="columns">
   <section class="panel">
-    <h2>ذاكرة المشروع · الإصدار {{ project.memory_version }}</h2>
-    {% for fact in facts %}
-    <div class="row">
-      <strong>{{ fact.body }}</strong>
-      <p>المصدر · {{ fact.source }} {% if forloop.counter > 5 %} · خارج أحدث خمس معلومات{% endif %}</p>
-      <form method="post" action="{% url 'retire' project.pk fact.pk %}">{% csrf_token %}<button class="link danger">استبعاد من الذاكرة النشطة</button></form>
+    <div class="line"><h2>الملاحظات · {{ total }}</h2>
+      <form method="get" class="filter" role="search"><input type="search" name="q" value="{{ q }}" maxlength="100" aria-label="ابحث في الملاحظات" placeholder="ابحث"><button class="link">بحث</button></form>
     </div>
-    {% empty %}<p>يمكنك البدء بطلب دون إضافة معلومات.</p>{% endfor %}
+    {% if q %}<p>{{ rows.paginator.count }} نتيجة عن «{{ q }}» · <a href="{{ request.path }}">عرض الكل</a></p>{% endif %}
+    {% for fact in rows %}
+    <div class="row note-row">
+      <strong dir="auto">{{ fact.body }}</strong>
+      <small>المصدر · <bdi>{{ fact.source }}</bdi>{% if fact.pinned %} · <span class="tag accepted">مثبّتة</span>{% endif %}{% if fact.pk in waiting %} · <span class="tag review">{% if fact.pinned %}لا تتسع لها المساحة{% else %}تُرسل حسب الرسالة{% endif %}</span>{% endif %}</small>
+      <form method="post" action="{% url 'note' fact.pk %}" class="decisions">{% csrf_token %}
+        {% if fact.pinned %}<button class="link" name="action" value="unpin">إلغاء التثبيت</button>{% else %}<button class="link" name="action" value="pin">تثبيت</button>{% endif %}
+        <button class="link danger" name="action" value="retire">استبعاد</button>
+      </form>
+      <details id="edit-{{ fact.pk }}"><summary>تعديل</summary>
+        <form method="post" action="{% url 'note' fact.pk %}">{% csrf_token %}
+          <label for="body-{{ fact.pk }}">الملاحظة</label><textarea id="body-{{ fact.pk }}" name="body" rows="3" maxlength="360" required dir="auto">{{ fact.body }}</textarea>
+          <label for="source-{{ fact.pk }}">المصدر</label><input id="source-{{ fact.pk }}" name="source" maxlength="140" required value="{{ fact.source }}">
+          <button name="action" value="edit">حفظ التعديل</button>
+        </form>
+      </details>
+    </div>
+    {% empty %}<p>{% if q %}لا توجد ملاحظة بهذه الكلمات.{% else %}لا توجد ملاحظات بعد.{% endif %}</p>{% endfor %}
+    {% include "pager.html" %}
   </section>
-  <section class="panel"><h2>إضافة معلومة</h2><p>أضف حقائق مسموحًا باستعمالها في المسودة. تجنّب الأسرار والبيانات الشخصية.</p>{% include "form.html" with submit="توثيق المعلومة" %}</section>
+  <aside>
+    <section class="panel"><h2>إضافة ملاحظة</h2><p>تجنّب الأسرار والبيانات الشخصية.</p>{% include "form.html" with submit="حفظ الملاحظة" %}</section>
+    <section class="panel">
+      <h2>ما يصل إلى الموديل</h2>
+      {% if waiting %}<p>الملاحظات أكبر من مساحة الطلب. تصل المثبّتة أولًا، ثم الأقرب لكلمات الرسالة، ثم الأحدث.</p>
+      {% else %}<p>كل الملاحظات تتسع لها مساحة الطلب.</p>{% endif %}
+      <p>حجم الملاحظات <bdi>{{ used|filesizeformat }}</bdi>، ومساحة الطلب <bdi>{{ room|filesizeformat }}</bdi>.{% if project and shared %} الحجم يشمل <a href="{% url 'general-memory' %}">الملاحظات العامة</a> ({{ shared }}).{% endif %}</p>
+      {% if not fits_locally %}<small>مساحة الموديل المحلي أصغر (<bdi>{{ local_room|filesizeformat }}</bdi>)، فيصله جزء منها.</small>{% endif %}
+      {% if project %}<small>إصدار الذاكرة · {{ project.memory_version }}</small>{% endif %}
+    </section>
+  </aside>
 </div>
 {% endblock %}
