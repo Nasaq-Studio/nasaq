@@ -21,7 +21,7 @@
     {% endif %}
     {% if move.reply and move.kind != "told" %}<div class="msg me" id="r{{ move.pk }}"><p dir="auto">{{ move.reply }}</p></div>{% endif %}
   {% endfor %}
-  {% if state == "active" %}<div class="msg him busy" id="m-busy"><p>{% if paused %}واقف مؤقتًا. دوس «كمّل» علشان أكمل.{% elif not online %}مفيش رد من برنامج العامل. اتأكد إن نَسَق شغال.{% elif not moves %}بفتح المتصفح وبسجّل الدخول<i></i>{% else %}بقرا الصفحة وبفكّر<i></i>{% endif %}</p></div>{% endif %}
+  {% if state == "active" %}<div class="msg him busy" id="m-busy"><p>{% if paused %}واقف مؤقتًا. دوس «كمّل» علشان أكمل.{% elif not online %}مفيش رد من برنامج العامل. اتأكد إن نَسَق شغال.{% elif mission.retry_at %}مستني، وهجرّب تاني الساعة {{ mission.retry_at|time:"H:i" }}.{% elif not moves %}بفتح المتصفح وبسجّل الدخول<i></i>{% else %}بقرا الصفحة وبفكّر<i></i>{% endif %}</p></div>{% endif %}
   {% if state == "failed" %}<div class="msg him" id="m-end"><p class="bad">وقفت: {{ stopped }}</p></div>{% endif %}
   {% if state == "cancelled" %}<div class="msg him" id="m-end"><p>لغيت المهمة دي. اكتبلي اللي عايزه بعدها.</p></div>{% endif %}
 {% else %}

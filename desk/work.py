@@ -230,6 +230,8 @@ def act(request):
             missions.tell(pk, text, lesson)
         elif action == "cancel":
             missions.cancel(pk)
+        elif action == "retry":
+            missions.retry(pk)
         elif action == "resume":
             missions.resume(pk)
         elif move is None:

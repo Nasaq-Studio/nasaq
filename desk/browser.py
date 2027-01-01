@@ -46,8 +46,10 @@ def call(action, mission, **data):
         raise BrowserError("unsure" if made else "no_browser") from None
     except (requests.RequestException, OSError, RuntimeError, ValueError):
         raise BrowserError("unsure" if sent else "no_browser") from None
+    if response.status_code in (401, 404):
+        raise BrowserError("no_browser")  # It did not read the request.
     if response.status_code != 200 or not isinstance(result, dict):
-        raise BrowserError("no_browser")
+        raise BrowserError("unsure")
     if error := result.get("error"):
         raise BrowserError(error if error in CODES else "invalid_request")
     return result

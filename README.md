@@ -207,6 +207,10 @@ docker compose up -d --wait
 
 The sign-in starts fresh, because it belongs to its address: sign in as `owner` with the server's own `.local/owner_password`. Do not copy the `auth` backup. Stop him on your computer first, or both copies will do the same work.
 
+## Licence
+
+No licence has been chosen yet, so all rights are reserved. The code is public to read. The libraries, fonts and models keep their own licences.
+
 ## Implementation and assets
 
 - `client/` contains the 3D rig, microphone and playback code. The web image uses the bundles `figure.js`, `room.js` and `look.js` in `desk/static/`. After changing JavaScript run `npm ci`, `npm run build`, then `.\start.ps1`. The figures are from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/tree/0943055db6ec570bcef9f2c8b41c9e5467c808f9), rendered with [Three.js](https://github.com/mrdoob/three.js). MIT notices are in `desk/static/avatar/`.
