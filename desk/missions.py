@@ -23,6 +23,7 @@ from . import (
     sites,
     team,
     usage,
+    vault,
     watching,
 )
 from .adapters import ProviderError
@@ -36,6 +37,7 @@ from .models import (
     Move,
     Operator,
     Runtime,
+    Site,
     Watch,
 )
 from .vault import VaultError
@@ -237,6 +239,8 @@ def answer(pk, move_id, actor, text, lesson=""):
     """
     mission = _locked(pk)
     move = _waiting(mission, move_id)
+    if move.kind == Move.Kind.CODE:
+        raise Conflict("الوضع اتغيّر. راجع آخر خطوة وجرّب تاني.")
     text = text.strip()
     if not 1 <= len(text) <= 1000:
         raise Conflict("اكتب ردك، حتى 1000 حرف.")
@@ -249,6 +253,22 @@ def answer(pk, move_id, actor, text, lesson=""):
     _continue(mission)
     if refused:
         Event.objects.create(kind=Event.Kind.MOVE_REFUSED, actor=actor)
+
+
+@transaction.atomic
+def give_code(pk, move_id, text):
+    """Pass a sign-in code to the browser. No model sees it, and it is not kept."""
+    if Runtime.objects.get(pk=1).paused:
+        raise Conflict("العامل واقف مؤقتًا، والكود وقته قصير. كمّل الشغل الأول.")
+    mission = _locked(pk)
+    move = _waiting(mission, move_id)
+    code = re.sub(r"[\s-]", "", text)
+    if move.kind != Move.Kind.CODE or not re.fullmatch(r"[0-9A-Za-z]{3,12}", code):
+        raise Conflict("اكتب الكود زي ما وصلك، حروف إنجليزي وأرقام بس.")
+    move.detail = {"code": vault.seal(code, "code", mission.site.address)}
+    move.state = Move.State.APPROVED
+    move.save(update_fields=["detail", "state"])
+    _continue(mission)
 
 
 @transaction.atomic
@@ -277,6 +297,7 @@ def cancel(pk):
     mission.moves.filter(state__in=["waiting", "approved"]).update(
         state=Move.State.REFUSED
     )
+    mission.moves.filter(kind=Move.Kind.CODE).update(detail={})
     mission.state = Mission.State.CANCELLED
     mission.save(update_fields=["state"])
 
@@ -357,6 +378,7 @@ REASONS = {
     "not_clicked": "the site did not respond to it",
     "bad_file": "the file is too large, too many, or its name or type is not allowed",
     "no_file": "you have no file of that name",
+    "bad_code": "the site did not accept the code",
     "not_allowed": "the site tried to send data in a way that the owner could not see "
     "first, so nothing was sent",
     "outside": "it leads to another website, which you cannot open",
@@ -384,6 +406,8 @@ def history(mission):
             text += f" {json.dumps(detail.get('files') or detail['name'])}"
         elif move.kind == "watch":
             text += f" {json.dumps(detail['name'], ensure_ascii=False)}"
+        elif move.kind == "code":
+            text = "the site asked for a sign-in code"
         elif move.kind == "told":
             text = "the owner said"
         elif move.kind == "confused":
@@ -485,6 +509,9 @@ def _claim():
     move = mission.moves.filter(state=Move.State.APPROVED).first()
     if move:
         allowed = settings().enabled and mission.site.enabled
+        if move.kind == Move.Kind.CODE and not allowed:
+            move.detail = {}  # It would be too old later.
+            move.save(update_fields=["detail"])
         if not allowed or move.permit_id and not permits.holds(move):
             # The owner took the permission back before it was sent, so ask.
             move.state, move.permit = Move.State.WAITING, None
@@ -496,6 +523,8 @@ def _claim():
             move.created_at = timezone.now()  # Counts on the day it is sent.
         move.state = Move.State.RUNNING
         move.save(update_fields=["state", "created_at"])
+        if move.kind == Move.Kind.CODE:  # From here on it is only in memory.
+            Move.objects.filter(pk=move.pk).update(detail={})
     return mission, move
 
 
@@ -544,19 +573,48 @@ def _fail(mission, code):
     )
 
 
+@transaction.atomic
+def _ask_again(mission, move, asked):
+    """Nothing was sent yet. Show what would really be sent."""
+    current = _locked(mission.pk)
+    if current.state != Mission.State.ACTIVE:
+        return
+    permit = permits.match(asked["form"], mission.site) if move.permit_id else None
+    move.detail |= asked | {"files": []}
+    move.permit = permit
+    move.state = Move.State.APPROVED if permit else Move.State.WAITING
+    move.save(update_fields=["detail", "permit", "state"])
+    if not permit:
+        current.state = Mission.State.WAITING
+        current.save(update_fields=["state"])
+
+
 def _send(mission, move):
     """Carry out a form that the owner approved, exactly as it was shown."""
     detail, state, error = move.detail, Move.State.DONE, ""
+    if Mission.objects.get(pk=mission.pk).state != Mission.State.ACTIVE:
+        return  # The owner cancelled it just now.
     try:
-        browser.call(
-            "click",
-            mission.pk,
-            view=detail["view"],
-            n=detail["n"],
-            approved=detail["seal"],
-        )
+        if move.kind == Move.Kind.CODE:
+            code = vault.unseal(detail["code"], "code", mission.site.address)
+            browser.call("code", mission.pk, code=code)
+            # The watching shares this sign-in.
+            Site.objects.filter(pk=mission.site_id).update(retry_at=None)
+            watching.check_now()
+        else:
+            asked = browser.call(
+                "click",
+                mission.pk,
+                view=detail["view"],
+                n=detail["n"],
+                approved=detail["seal"],
+            )
+            if "form" in asked:  # Its script wants to send something else instead.
+                return _ask_again(mission, move, asked)
     except BrowserError as exc:
         error = "changed" if exc.code in ("no_session", "no_element") else exc.code
+        if move.kind == Move.Kind.CODE:
+            error = "bad_code"  # The next look asks for a new one.
         state = Move.State.LOST if error == "unsure" else Move.State.FAILED
     Move.objects.filter(pk=move.pk).update(state=state, error=error)
 
@@ -657,7 +715,13 @@ def _think(mission, row):
         else:
             browser.call("back", mission.pk)
     except BrowserError as exc:
-        if exc.code in ("no_browser", "site_down", "site_login", "site_code"):
+        if exc.code in (
+            "no_browser",
+            "site_down",
+            "site_login",
+            "site_code",
+            "site_captcha",
+        ):
             raise
         state, error = Move.State.FAILED, exc.code
     _record(mission, kind, why, detail, state, error, then, permit)
@@ -681,6 +745,10 @@ def advance():
     except (ProviderError, BrowserError) as exc:
         if exc.code == "busy":
             return False  # The owner is using the same subscription.
+        if exc.code == "site_code":
+            waits = Mission.State.WAITING
+            _record(mission, Move.Kind.CODE, state="waiting", then=waits)
+            return True
         code = "mission_cap" if exc.code == "run_cap" else exc.code
         _fail(mission, code if code in ERRORS else "no_browser")
     except VaultError:
@@ -702,6 +770,7 @@ PROBLEMS = {  # Of one move, for the owner.
     "not_clicked": "لم يستجب الموقع للضغطة.",
     "bad_file": "الملف أكبر من المسموح، أو اسمه أو نوعه غير مسموح.",
     "no_file": "حاول يرفق ملفًا لم يجهزه بعد.",
+    "bad_code": "الموقع ماقبلش الكود، أو وقته خلص.",
     "not_allowed": "الموقع حاول يبعت بيانات بطريقة مانقدرش نعرضها عليك الأول، فمابعتناش حاجة.",
     "outside": "اللينك بيودّي لموقع تاني مش مسموح يفتحه.",
     "watched": "الصفحة دي بيتابعها بالفعل.",

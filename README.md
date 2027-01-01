@@ -118,7 +118,9 @@ Nasaq has its own browser and works on the websites that you add, each with an a
 
 - **Websites.** `/admin/browser/` lists them. Permissions, routines and watched pages belong to one site, so a new site starts with none and everything he sends there waits for you. When there are several, each screen asks which one. Removing a site, or changing its account, ends what you allowed there.
 - **Addresses.** A site needs HTTPS and a public name. A name that ends in `.test` is a practice site on your computer, and `PRACTICE` in `compose.yaml` says where each one runs. If a site signs in at another address, add that too, and only if you trust it with the password.
-- **What does not work.** Sites that ask for a code or a captcha at sign-in, and sites that send data by script instead of a form. He cannot show you such data first, so the browser drops it and he tells you.
+- **Sign-in codes.** When a site asks for a code, the mission stops and asks you for it. The code goes from the page to the browser. It is encrypted on the way, deleted when it is used, and never reaches a model. The sign-in then lasts until the site ends it or the browser container restarts.
+- **Sites that send by script.** When a button sends data by script, the browser holds the request and shows you its contents. After you approve, exactly that request goes out. If the page gives up waiting, nothing is sent and he asks again.
+- **What does not work.** Captchas, and data that he cannot show you first, such as a file or a web socket message sent by script. The browser drops it and he tells you.
 - **His mailbox.** Give him an address of his own, not yours, and let the sites write there. He reads new mail over IMAP with TLS, and never marks, moves or sends anything. Links and likely codes are removed, then a model reads the sender, the subject and the start of the text. If something needs work, he opens the site itself to find it. The mailbox needs a password for IMAP, which some providers call an app password. Providers that only allow OAuth do not work.
 - Before you add a real site, check its terms on automation and accounts. Many forbid it and close the account.
 
@@ -288,7 +290,7 @@ docker compose stop
 - **الصلاحيات:** علّم على «متسألنيش تاني» وقت الموافقة ليضغط هذا الزر وحده بعد ذلك، بحد يومي. تراجعها وتسحبها من «الصلاحيات». لا ترى النص قبل إرساله بعدها، فلا تعطها إلا لما تثق فيه.
 - **المواعيد:** هدف يبدأه وحده كل مدة تختارها، بنفس حدود أي مهمة. وما تضيفه أثناء شغله ينتظر دوره.
 - **التنبيهات:** «نبّهني لما يحتاجني» تحت اسمك ينبهك عندما يحتاجك أو يخلص، ما دامت الصفحة مفتوحة.
-- **المواقع:** الصلاحيات والمواعيد والمتابعة تخص موقعًا واحدًا، فالموقع الجديد يبدأ دون أي صلاحية. لا يعمل مع المواقع التي تطلب كودًا عند الدخول، أو ترسل البيانات بسكريبت دون نموذج.
+- **المواقع:** الصلاحيات والمواعيد والمتابعة تخص موقعًا واحدًا، فالموقع الجديد يبدأ دون أي صلاحية. إذا طلب الموقع كودًا عند الدخول يسألك عنه، ولا يصل الكود إلى الموديل. وإذا كان الموقع يرسل بسكريبت ترى المحتوى قبل إرساله. لا يتخطى الكابتشا.
 - **الإيميل:** أعطه إيميلًا خاصًا به لتصله إشعارات المواقع. يقرأ الجديد فقط، وتُحذف اللينكات والأكواد المحتملة قبل أن يراه الموديل، ثم يفتح الموقع نفسه ليتصرف.
 - قبل إضافة موقع حقيقي راجع شروطه بشأن الأتمتة. مواقع كثيرة تمنعها وتغلق الحساب.
 

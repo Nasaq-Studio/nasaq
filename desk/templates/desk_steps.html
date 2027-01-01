@@ -4,6 +4,8 @@
   {% for move in moves %}
     {% if move.kind == "told" %}
     <div class="msg me" id="m{{ move.pk }}"><p dir="auto">{{ move.reply }}</p></div>
+    {% elif move.kind == "code" %}
+    <div class="msg him{% if move.state == 'waiting' %} now{% endif %}" id="m{{ move.pk }}"><p>{{ mission.site.name }} طلب كود علشان أدخل.</p><small>{% if move.state == "waiting" %}مستني الكود{% elif move.state == "done" %}✓ دخلت بالكود{% else %}{{ move.problem|default:"بجرّب الكود" }}{% endif %}</small></div>
     {% elif move.kind == "ask" %}
     <div class="msg him{% if move.state == 'waiting' %} now{% endif %}" id="m{{ move.pk }}"><small>{% if move.state == "waiting" %}بيسألك{% else %}سألك{% endif %}</small><p dir="auto">{{ move.detail.question|linebreaksbr }}</p></div>
     {% else %}

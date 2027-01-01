@@ -426,7 +426,7 @@ class SiteForm(forms.Form):
         label="اسم حسابه أو إيميله هناك",
         max_length=150,
         widget=forms.TextInput(attrs={"autocomplete": "off", "dir": "ltr"}),
-        help_text="حساب خاص بيه هو. لو الموقع بيطلب كود مع كل دخول، مش هيعرف يدخل.",
+        help_text="حساب خاص بيه هو. لو الموقع طلب كود، هيسألك عليه.",
     )
     password = secret_field("كلمة المرور")
     about = forms.CharField(

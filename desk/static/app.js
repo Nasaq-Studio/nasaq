@@ -12,6 +12,7 @@ const USES = {
   start: ['اكتبلي عايزني أعمل إيه…', 'ابدأ'],
   tell: ['وجّهني وأنا شغّال…', 'ابعت التوجيه'],
   answer: ['اكتب إجابتك…', 'ابعت الإجابة'],
+  code: ['اكتب الكود اللي وصلك…', 'ابعت الكود'],
   correct: ['عايزني أغيّر إيه؟', 'ابعت التعديل'],
 };
 const key = (data) => [data.mode, data.mission, data.move].join(':');
@@ -19,6 +20,11 @@ let written = null; // The situation in which the owner began to write.
 let sending = false;
 let editing = false; // The owner asked to change what waits for approval.
 function showBox() {
+  // A sign-in code is never kept for another question.
+  if (written?.mode === 'code' && key(written) !== key(now)) {
+    words.value = '';
+    written = null;
+  }
   const fits = !written || key(written) === key(now);
   const use = written && !fits ? written : now;
   // Approving and reading a result need no writing, until the owner asks for it.
@@ -33,7 +39,7 @@ function showBox() {
   $('saySend').setAttribute('aria-label', action);
   $('saySend').toggleAttribute('aria-busy', sending);
   $('saySend').disabled = sending || !fits || !words.value.trim();
-  $('teach').hidden = use.mode === 'start';
+  $('teach').hidden = ['start', 'code'].includes(use.mode);
   if ($('where')) $('where').hidden = use.mode !== 'start';
   $('lesson').hidden = !$('remember').checked;
 }
@@ -62,7 +68,7 @@ $('say').onsubmit = async (event) => {
   event.preventDefault();
   if ($('saySend').disabled) return;
   editing = false;
-  const lesson = now.mode !== 'start' && $('remember').checked ? $('lesson').value : '';
+  const lesson = !['start', 'code'].includes(now.mode) && $('remember').checked ? $('lesson').value : '';
   const data = { text: words.value, lesson };
   if ($('start-site')) data.site = $('start-site').value;
   if (await act(written.mode, data, written)) {

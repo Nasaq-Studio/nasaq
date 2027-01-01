@@ -8,7 +8,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
-from . import inbox, missions, permits, routines, sites, vault, watching
+from . import inbox, missions, permits, routines, services, sites, vault, watching
 from .adapters import Reply
 from .browser import BrowserError
 from .errors import Conflict
@@ -174,6 +174,72 @@ class SiteTests(MissionSetup, TestCase):
         self.assertEqual(Event.objects.filter(kind="site_changed").count(), 3)
 
 
+class CodeTests(MissionSetup, TestCase):
+    """The site asks for a code. No model and no record ever holds it."""
+
+    def setUp(self):
+        super().setUp()
+        self.codes, self.signed, inner = [], False, self.site
+
+        def call(action, mission, **data):
+            if action == "code":
+                self.codes.append(data["code"])
+                self.signed = data["code"] == "482193"
+                if not self.signed:
+                    raise BrowserError("site_code")
+                return {}
+            if not self.signed:
+                raise BrowserError("no_session" if action == "look" else "site_code")
+            return inner(action, mission, **data)
+
+        self.enterContext(patch("desk.browser.call", call))
+        self.start()
+        self.step()
+
+    def give(self, text, action="code"):
+        move = Move.objects.last()
+        data = {"action": action, "mission": move.mission_id, "move": move.pk}
+        return self.client.post(reverse("act"), data | {"text": text, "lesson": text})
+
+    def test_it_goes_to_the_site_only(self):
+        live = self.client.get(reverse("live")).json()
+        self.assertEqual((live["state"], live["mode"]), ("ask", "code"))
+        self.assertEqual(self.give("482193", "answer").status_code, 409)
+        self.assertEqual(self.give("اكتب").status_code, 409)
+        self.assertEqual(self.give("482 193").status_code, 200)
+        self.assertNotIn("482193", str(Move.objects.last().detail))  # Sealed.
+        Site.objects.update(retry_at=routines.timezone.now())
+        self.step()
+        move = Move.objects.last()
+        self.assertEqual((move.state, move.detail, move.reply), ("done", {}, ""))
+        self.assertEqual(self.codes, ["482193"])
+        self.assertIsNone(Site.objects.get().retry_at)
+        self.assertFalse(missions.lessons())
+        self.step(says("click", n=1))
+        system, content = self.content()
+        self.assertNotIn("482193", system + content)
+        self.assertIn("asked for a sign-in code: done", content)
+
+    def test_a_wrong_code_asks_for_a_new_one(self):
+        self.give("111111")
+        self.step()
+        self.assertEqual(Move.objects.last().error, "bad_code")
+        _, mission, move = self.step()
+        self.assertEqual((mission.state, move.kind), ("waiting", "code"))
+        self.send.assert_not_called()
+
+    def test_it_is_not_kept_while_he_is_paused(self):
+        services.set_paused(True, self.owner)
+        self.assertEqual(self.give("482193").status_code, 409)
+
+    def test_cancelling_forgets_it(self):
+        self.give("482193")
+        missions.cancel(Mission.objects.get().pk)
+        self.assertEqual(Move.objects.last().detail, {})
+        missions.advance()
+        self.assertEqual(self.codes, [])
+
+
 class PermissionTests(FormSite, TestCase):
     def test_a_permission_is_for_one_site(self):
         other = self.account(**OTHER)
@@ -195,6 +261,27 @@ class PermissionTests(FormSite, TestCase):
         self.step()
         self.assertEqual(self.sent(), [])
         self.assertEqual(Mission.objects.get().state, "waiting")
+
+    def test_a_script_that_sends_something_else_asks_again(self):
+        missions.start("Look", self.owner)
+        self.step(says("click", n=3))
+        move = Move.objects.last()
+        missions.approve(move.mission_id, move.pk, self.owner)
+        real = SEND | {"sends": ["http://simulator.test/api", "script", "POST /api"]}
+        with patch("desk.browser.call", return_value={"form": real, "seal": "new"}):
+            missions.advance()
+        move.refresh_from_db()
+        self.assertEqual((move.state, move.detail["seal"]), ("waiting", "new"))
+        self.assertEqual(Mission.objects.get().state, "waiting")
+
+    def test_a_script_that_does_not_say_what_it_does_has_no_permission(self):
+        form = SEND | {"sends": ["http://simulator.test/graphql", "script", ""]}
+        with self.assertRaises(Conflict):
+            permits.give(form, self.place, self.owner)
+        form["sends"][2] = "POST /graphql SendMsg"
+        permits.give(form, self.place, self.owner)
+        other = form | {"sends": [*form["sends"][:2], "POST /graphql EndContract"]}
+        self.assertIsNone(permits.match(other, self.place))
 
 
 class SeveralTests(WatchSetup, TestCase):
