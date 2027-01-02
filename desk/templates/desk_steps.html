@@ -17,6 +17,7 @@
       {% if move.kind == "fill" %}<details id="d{{ move.pk }}"><summary>شوف اللي كتبه</summary><dl>{% for field in move.detail.fields %}<dt dir="auto">{{ field.name }}</dt><dd dir="auto">{{ field.text|linebreaksbr }}</dd>{% endfor %}</dl></details>{% endif %}
       {% if not move.detail.form %}{% include "desk_files.html" %}{% endif %}
       {% if move.problem %}<p class="bad">{{ move.problem }}</p>{% endif %}
+      {% if move.error == "review" %}<ul>{% for item in move.detail.review.problems %}<li dir="auto">{{ item }}</li>{% endfor %}</ul>{% endif %}
     </div>
     {% endif %}
     {% if move.reply and move.kind != "told" %}<div class="msg me" id="r{{ move.pk }}"><p dir="auto">{{ move.reply }}</p></div>{% endif %}

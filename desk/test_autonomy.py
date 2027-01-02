@@ -9,11 +9,16 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import files, missions, permits, routines, services
+from .adapters import ProviderError, Reply
 from .errors import Conflict
 from .models import Event, File, Mission, Move, Permit, Routine
 from .test_missions import FORM, MissionSetup, says
 
 SEND = FORM | {"sends": ["http://simulator.test/jobs/12/apply/", "", ""]}
+
+
+FINE = Reply('{"ok": true, "problems": []}', "m", 10, 5)
+BAD = Reply('{"ok": false, "problems": ["ناقص السعر"]}', "m", 10, 5)
 
 
 class FormSite(MissionSetup):
@@ -46,7 +51,8 @@ class DeliveryTests(FormSite, TestCase):
         given = self.site.did("attach")[0]["files"]
         self.assertEqual(base64.b64decode(given[0]["body"]).decode(), "# تقرير")
         self.form["files"] = [made.digest]
-        _, mission, move = self.step(says("click", n=3))
+        self.send.side_effect = [says("click", n=3), FINE]
+        _, mission, move = self.step()
         self.assertEqual((mission.state, move.detail["files"]), ("waiting", [made.pk]))
         screen = self.client.get(reverse("live")).json()["screen"]
         self.assertIn("# تقرير", screen)
@@ -108,6 +114,100 @@ class DeliveryTests(FormSite, TestCase):
         self.client.logout()
         url = reverse("mission-file", args=[row.pk])
         self.assertEqual(self.client.get(url).status_code, 302)
+
+
+class ReviewTests(FormSite, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.step(says("write", name="brief.md", text="Three prices"))
+        self.step(says("write", name="page.html", text="<h1>One price</h1>"))
+        made = File.objects.get(name="page.html")
+        self.form["files"] = [made.digest]
+
+    def deliver(self, verdict):
+        self.send.side_effect = [says("click", n=3), verdict]
+        return self.step()[1:]
+
+    def test_he_corrects_what_the_reviewer_finds_and_then_the_owner_decides(self):
+        for _ in range(2):
+            mission, move = self.deliver(BAD)
+            self.assertEqual((mission.state, move.error), ("active", "review"))
+        system, content = self.content()
+        self.assertIn("Three prices", content)
+        self.assertIn('Attached: ["page.html"]', content)
+        self.assertNotIn("سبب", content)  # Not what the writer thought of it.
+        self.assertIn("ناقص السعر", missions.history(mission))
+        mission, move = self.deliver(BAD)
+        self.assertEqual((mission.state, move.state), ("waiting", "waiting"))
+        self.assertIn("ناقص السعر", self.client.get(reverse("live")).json()["screen"])
+        self.assertEqual(self.sent(), [])
+
+    def test_a_permit_does_not_send_what_was_not_found_good(self):
+        permits.give(self.form, self.place, self.owner)
+        unclear = Reply("Looks good!", "m", 1, 1)
+        for verdict in (unclear, ProviderError("timeout")):
+            mission, move = self.deliver(verdict)
+            self.assertEqual((mission.state, move.permit), ("waiting", None))
+            self.assertIn("ماتراجعش", self.client.get(reverse("live")).json()["screen"])
+            missions.answer(mission.pk, move.pk, self.owner, "تاني")
+        mission, move = self.deliver(FINE)
+        self.assertEqual((mission.state, move.state), ("active", "approved"))
+
+
+class LimitTests(FormSite, TestCase):
+    def fits(self, *fields):
+        return bool(permits.match(self.form | {"fields": fields}, self.place))
+
+    def test_a_number_outside_what_was_seen_waits(self):
+        fields = [["Bid", "$1,220.00"], ["Time", "3 days"], ["Due", "2027-01-09"]]
+        permit = permits.give(self.form | {"fields": fields}, self.place, self.owner)
+        self.assertEqual(permit.limits["Time"], ["3", "3", "days"])
+        self.assertTrue(self.fits(*fields, ["Letter", "Hello 5 " * 20]))
+        for name, value in (
+            ("Bid", "$1,219"),
+            ("Bid", "1,220 €"),
+            ("Bid", "$1.22k"),
+            ("Bid", "-$1,220"),
+            ("Bid", "free"),
+            ("Bid", ""),
+            ("Time", "3 weeks"),
+            ("Time", "1-3 days"),
+            ("Due", "2027-01-08"),
+            ("Extra", "1"),
+        ):
+            self.assertFalse(self.fits([name, value]), value)
+
+    def test_the_owner_widens_them(self):
+        permit = permits.give(self.form, self.place, self.owner)
+        permits.give(self.form | {"fields": [["Bid", "120"]]}, self.place, self.owner)
+        self.assertTrue(self.fits(["Bid", "100"]))
+        url, data = reverse("permits"), {"permit": permit.pk, "per_day": "5"}
+        self.client.post(url, data | {"field": "Bid", "least": "300", "most": "900"})
+        self.assertFalse(self.fits(["Bid", "120"]))
+        self.assertTrue(self.fits(["Bid", "٤٥٠"]))
+        for least, most in (("9", "1"), ("x", "5"), ("", "")):
+            values = {"field": "Bid", "least": least, "most": most}
+            self.client.post(url, data | values)
+        permit.refresh_from_db()
+        self.assertEqual(permit.limits["Bid"], ["300", "900", ""])
+        self.assertContains(self.client.get(url), 'value="900"')
+
+    def test_an_older_permit_without_limits_asks_about_numbers(self):
+        permits.give(self.form, self.place, self.owner)
+        Permit.objects.update(limits={})
+        self.assertFalse(self.fits(["Bid", "90"]))
+        self.assertTrue(self.fits(["Message", "hi"]))
+
+    def test_a_tighter_limit_stops_what_was_not_sent_yet(self):
+        permit = permits.give(self.form, self.place, self.owner)
+        self.start()
+        _, _, move = self.step(says("click", n=3))
+        self.assertEqual(move.state, "approved")
+        permits.limit(permit.pk, 5, [("Bid", "300", "900")])
+        self.assertFalse(missions.advance())
+        move.refresh_from_db()
+        self.assertEqual((move.state, self.sent()), ("waiting", []))
 
 
 class PermitTests(FormSite, TestCase):

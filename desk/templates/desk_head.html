@@ -4,7 +4,7 @@
   <h1>{% if waiting.detail.form.fields %}أبعت ده باسمك؟{% else %}أدوس على ده؟{% endif %}</h1>
   <p class="why" dir="auto">{{ waiting.why }}</p>
   <div class="actions"><button class="primary" data-act="approve"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>{% if waiting.detail.form.fields %}موافق، ابعت{% else %}موافق{% endif %}</button><button class="outline" data-write><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg>لا، عايز تعديل</button></div>
-  <label class="tick"><input type="checkbox" data-always><span>متسألنيش تاني على زرار «<bdi>{{ waiting.detail.form.button }}</bdi>»</span></label>
+  <label class="tick"><input type="checkbox" data-always><span>متسألنيش تاني على زرار «<bdi>{{ waiting.detail.form.button }}</bdi>»{% if waiting.numbers %}، طول ما الأرقام زي دي: {% for name, value in waiting.numbers %}<bdi>{{ name }}</bdi> <bdi>{{ value }}</bdi>{% if not forloop.last %}، {% endif %}{% endfor %}{% endif %}</span></label>
   <button class="quiet" data-sure>إلغاء المهمة</button>
 </div>
 {% elif state == "ask" %}

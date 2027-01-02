@@ -205,6 +205,9 @@ p.goal{-webkit-line-clamp:3}
 .paper details{border-top:1px solid #26211d2e;margin-top:22px;padding-top:14px}
 .paper summary{cursor:pointer;color:#6d532a;font-size:14px;font-weight:500}
 .paper img{display:block;width:100%;border-radius:6px;margin-top:12px;border:1px solid #26211d2e}
+.paper .review{background:#e6dcc6;border-radius:8px;padding:14px 18px;margin-top:22px}
+.paper .review h3{font-size:16px;font-weight:600}
+.paper .review ul{margin:8px 0 0;padding-inline-start:20px}
 .paper footer{margin-top:22px;font-size:14px}
 .file summary{display:flex;align-items:center;gap:8px;min-height:32px}
 .file summary .icon{width:18px;height:18px}

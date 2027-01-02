@@ -21,6 +21,7 @@ from . import (
     gateway,
     permits,
     providers,
+    review,
     sites,
     team,
     usage,
@@ -111,6 +112,10 @@ SYSTEM = (
     "asked for, then attach it and send it. Never deliver a promise, a placeholder or "
     "an unfinished file, and never say that you ran or tested something, because you "
     "cannot run anything. If the work needs more than text files, ask the owner.\n"
+    "- Before you start the work of a client, write brief.md: the client's whole "
+    "request, copied word for word from the page. A reviewer compares your files with "
+    "it before they are sent. Correct what the reviewer finds, then send again. Do not "
+    "attach brief.md.\n"
     "- After a form is sent, check on the page that it worked. Never send it twice.\n"
     "- When you leave something that will get an answer, make sure that a watched page "
     "will show it. The watched pages are listed below. If none would, watch the page "
@@ -407,6 +412,7 @@ REASONS = {
     "watched": "this page is already watched",
     "watch_full": "no more pages can be watched",
     "not_watched": "this page cannot be watched",
+    "review": "nothing was sent, because the reviewer found problems",
 }
 
 
@@ -438,6 +444,9 @@ def history(mission):
             if "file" in detail and move.kind == "click":
                 text += " which brought you a file"
             text += f": {REASONS.get(move.error) or RESULTS.get(move.state, '')}"
+        if move.error == "review":
+            found = json.dumps(detail["review"]["problems"], ensure_ascii=False)
+            text += f". The reviewer: {found}"
         if move.why:  # Earlier pages are not sent again, so this is its memory.
             text += f". You noted: {json.dumps(move.why, ensure_ascii=False)}"
         if move.reply:
@@ -751,6 +760,14 @@ def _think(mission, row):
                 detail["files"] = attached
                 explores = mission.origin == Mission.Origin.EXPLORE
                 permit = None if explores else _permit(mission, asked["form"])
+                if attached:
+                    verdict = review.check(mission, row.primary, view, asked["form"])
+                    detail["review"] = verdict
+                    rounds = mission.moves.filter(error="review").count()
+                    if verdict["problems"] and rounds < review.ROUNDS:
+                        raise BrowserError("review")
+                    if not verdict.get("ok"):
+                        permit = None  # The owner decides.
                 if permit:
                     state = Move.State.APPROVED  # Sent in the next step, as shown.
                 else:
@@ -860,5 +877,6 @@ PROBLEMS = {  # Of one move, for the owner.
     "watched": "الصفحة دي بيتابعها بالفعل.",
     "watch_full": "وصل لأقصى عدد من الصفحات اللي يتابعها.",
     "not_watched": "الصفحة دي ماينفعش تتابَع.",
+    "review": "المراجع لقى حاجات ناقصة، فمابعتش حاجة وهيصلّحها الأول.",
     "unsure": "انقطع الاتصال أثناء الإرسال. سيتأكد من الموقع قبل أن يكرره.",
 }
