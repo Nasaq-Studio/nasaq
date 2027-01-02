@@ -29,6 +29,30 @@
     </section>
   </form>
   <aside>
+    <section class="panel" id="voice">
+      <h2>الصوت</h2>
+      {% if not speech %}<p class="note">للأصوات المصرية أضف <a href="{% url 'provider-new' %}?kind=gemini_speech">Gemini</a> أو <a href="{% url 'provider-new' %}?kind=azure_speech">Azure Speech</a> بمفتاحك. إلى ذلك الحين تعمل الأصوات المحلية.</p>{% endif %}
+      {% for item in voices %}
+      <form method="post" action="{% url 'voice' %}" data-voice>
+        {% csrf_token %}<input type="hidden" name="language" value="{{ item.code }}">
+        <h3>{{ item.label }}</h3>
+        {% if item.off %}<p role="alert">الصوت المختار معطّل، فيعمل الصوت المحلي بدلًا منه.</p>{% elif item.problem %}<p role="alert">فشل آخر نطق، فعمل الصوت المحلي بدلًا منه. {{ item.problem }}</p>{% endif %}
+        {% include "fields.html" with form=item.form %}
+        <div class="decisions"><button name="action" value="save">احفظ الصوت</button><button class="secondary" name="action" value="listen" hidden>استمع</button></div>
+        <p role="status"></p>
+      </form>
+      {% endfor %}
+      <details>
+        <summary>ما يصل إلى المزوّد</summary>
+        <ul>
+          <li>نص الرد الذي يُنطق. لا نحفظ الملفات الصوتية.</li>
+          <li>رد كُتب بالملاحظات، أو يعرض بيانات المشروع، لا يُرسل إلا إذا سمحت بذلك في إعدادات البروفايدر.</li>
+          <li>رد الموديل المحلي لا يُرسل أبدًا.</li>
+          <li>في الاستخدام المجاني من Gemini تستخدم جوجل النصوص لتحسين منتجاتها، وتسمح بعدد قليل من الردود في اليوم.</li>
+        </ul>
+        <p>ينطق الصوت المحلي ما لا يُرسل، وكذلك عند عطل المزوّد أو بلوغ حده. زر «استمع» نداء حقيقي.</p>
+      </details>
+    </section>
     <section class="panel">
       <h2>قواعد ثابتة</h2>
       <p>تُضاف بعد الشخصية دائمًا، ولا يمكن تعديلها من هنا.</p>

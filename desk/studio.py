@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
@@ -161,11 +161,20 @@ def send(request, pk):
 @require_POST
 @never_cache
 def speak(request):
-    """Read one phrase. `turn` is the reply that holds it, if there is one."""
+    """Read one phrase, or with `whole` a full reply. `turn` holds it, if any."""
     language = request.POST.get("language", "")
     turn = request.POST.get("turn", "")
     if language not in ("ar", "en") or not (turn == "" or turn.isdecimal()):
         return JsonResponse({"error": "invalid"}, status=400)
+    if request.POST.get("whole"):
+        sound, source = voices.recite(
+            request.POST.get("text", ""), language, int(turn) if turn else None
+        )
+        if sound is None:
+            return JsonResponse({"error": "phrases", "source": source}, status=409)
+        return StreamingHttpResponse(
+            sound, content_type="audio/l16; rate=24000", headers={"X-Voice": source}
+        )
     try:
         spoken = voices.say(
             request.POST.get("text", ""), language, int(turn) if turn else None

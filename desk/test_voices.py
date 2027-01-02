@@ -263,7 +263,7 @@ class VoiceRuleTests(VoiceSetup, TestCase):
         self.assertEqual(self.send.call_count, 1)
         self.assertEqual(self.local.call_count, 3)
         self.assertEqual(Call.objects.get().state, "lost")
-        self.assertContains(self.client.get(reverse("voice")), "لم يرد البروفايدر")
+        self.assertContains(self.client.get(reverse("persona")), "لم يرد البروفايدر")
         self.send.side_effect = lambda r: Audio(wav(), r.characters)
         voices.save(self.owner, "ar", self.entry, 0)  # Saving tries again at once.
         self.assertSource(self.speak("أهلًا.", turn), "provider")
@@ -326,6 +326,7 @@ class VoicePageTests(VoiceSetup, TestCase):
     def setUp(self):
         super().setUp()
         self.url = reverse("voice")
+        self.chosen = reverse("persona") + "#voice"
 
     def post(self, action, language="ar", entry=None, speed=0):
         data = {
@@ -338,21 +339,18 @@ class VoicePageTests(VoiceSetup, TestCase):
 
     def test_choose_listen_and_return_to_the_local_voice(self):
         self.voice("en-US-AvaNeural")
-        page = self.client.get(self.url)
-        arabic, english = (item["form"] for item in page.context["items"])
-        self.assertEqual(
-            [e.identifier for e in arabic.fields["entry"].queryset], [SALMA]
-        )
-        self.assertEqual(
-            [e.identifier for e in english.fields["entry"].queryset],
-            ["en-US-AvaNeural"],
-        )
+        self.assertRedirects(self.client.get(self.url), self.chosen)
+        page = self.client.get(reverse("persona"))
+        arabic, english = (item["form"] for item in page.context["voices"])
+        for form, name in ((arabic, SALMA), (english, "en-US-AvaNeural")):
+            (_, (provider, options)) = form.fields["entry"].choices
+            self.assertEqual((provider, [o[1] for o in options]), ("Azure", [name]))
         heard = self.post("listen", entry=self.entry.pk, speed=-10)
         self.assertEqual((heard["Content-Type"], heard.content), ("audio/wav", wav()))
         self.assertEqual(self.send.call_args.args[0].speed, -10)
         self.assertFalse(Voice.objects.exists())
         self.assertRedirects(
-            self.post("save", entry=self.entry.pk, speed=-10), self.url
+            self.post("save", entry=self.entry.pk, speed=-10), self.chosen
         )
         row = Voice.objects.get()
         self.assertEqual((row.entry, row.speed), (self.entry, -10))
@@ -373,11 +371,11 @@ class VoicePageTests(VoiceSetup, TestCase):
         self.assertEqual(self.post("listen", speed=80).status_code, 409)
         self.assertEqual(self.post("x").status_code, 400)
         self.assertEqual(self.post("save", "fr").status_code, 400)
-        self.assertEqual(self.post("save", "en", self.entry.pk).status_code, 200)
+        self.assertRedirects(self.post("save", "en", self.entry.pk), self.chosen)
         self.assertFalse(Voice.objects.exists())
         voices.save(self.owner, "ar", self.entry, 0)
         providers.set_enabled(self.provider.pk, self.owner, False)
-        self.assertContains(self.client.get(self.url), "الصوت المختار معطّل")
+        self.assertContains(self.client.get(reverse("persona")), "الصوت المختار معطّل")
         with self.assertRaises(Conflict):
             voices.save(self.owner, "ar", self.entry, 0)
 

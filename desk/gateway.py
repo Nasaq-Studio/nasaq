@@ -13,8 +13,10 @@ from nasaq.secrets import secret
 from . import providers, usage
 from .adapters import (
     AnthropicAdapter,
+    Audio,
     AzureSpeechAdapter,
     DrawRequest,
+    GeminiSpeechAdapter,
     OpenAICompatibleAdapter,
     ProviderError,
     Request,
@@ -36,6 +38,8 @@ def adapter_for(provider):
         )
     if provider.kind == Provider.Kind.AZURE_SPEECH:
         return AzureSpeechAdapter(providers.reveal_key(provider), provider.base_url)
+    if provider.kind == Provider.Kind.GEMINI_SPEECH:
+        return GeminiSpeechAdapter(providers.reveal_key(provider))
     # blocked_reason has already refused subscriptions in production.
     if not settings.BRIDGE_URL:
         raise ProviderError("bridge")
@@ -121,6 +125,43 @@ def speak(entry, text, speed=0, purpose="speak"):
     return _send(entry, purpose, SpeechRequest(text, entry.identifier, speed))
 
 
+def read_aloud(entry, text, speed=0):
+    """Read a whole reply. Returns once the sound starts, and yields it as it comes."""
+    sound = _reading(entry, SpeechRequest(text, entry.identifier, speed))
+    first = next(sound)  # Raises here if there will be no sound.
+
+    def rest():
+        yield first
+        yield from sound
+
+    return rest()
+
+
+def _reading(entry, request):
+    provider = entry.provider
+    adapter = adapter_for(provider)
+    slot = _slot(provider)
+    if not slot.acquire(blocking=False):
+        raise ProviderError("busy")
+    try:
+        call = usage.reserve(entry, "speak", request)
+        started = monotonic()
+        # Stopping half way is billed too, so it is recorded as read.
+        reply, error = Audio(b"", request.characters), None
+        try:
+            yield from adapter.stream(request)
+        except ProviderError as exc:
+            reply, error = None, exc
+            raise
+        except Exception:
+            reply, error = None, ProviderError("incomplete", lost=True)
+            raise
+        finally:
+            usage.settle(call, started, reply, error)
+    finally:
+        slot.release()
+
+
 def draw(entry, prompt, images):
     """Paint one picture. This takes a minute or two, so only the worker calls it."""
     return _send(entry, "look", DrawRequest(prompt, tuple(images), entry.identifier))
@@ -141,10 +182,11 @@ def check_connection(entry):
     if providers.missing_key(provider):
         raise Conflict("أضف المفتاح قبل الاختبار.")
     try:
-        if provider.is_speech:
+        if provider.is_speech and not provider.reads_whole:
             speak(entry, "1 2 3", purpose="test")
-        elif providers.only_draws(entry):
-            # A picture would be billed. The list proves the key and the name.
+        elif provider.reads_whole or providers.only_draws(entry):
+            # A picture would be billed, and a free voice has only a few requests
+            # a day. The list proves the key and the name.
             if entry.identifier not in adapter_for(provider).list_models():
                 raise ProviderError("invalid_request")
         else:

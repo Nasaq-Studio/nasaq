@@ -30,9 +30,8 @@ export function silence(state) {
 }
 
 // Start the first sentence promptly and prepare only one more while it plays.
-function phrases(text) {
+function phrases(text, first = 0) {
   const parts = [];
-  let first = 0;
   while (first < text.length) {
     const head = text.slice(first, first + 180);
     let size = head.search(/[؟!\.\n](?=\s|$)/u) + 1;
@@ -45,12 +44,155 @@ function phrases(text) {
   return parts;
 }
 
-async function speakFromServer(state, text, render, options, signal) {
+// A provider that takes the whole reply sends the sound while it is being made. Returns
+// where to continue from with phrases, or nothing once everything was heard.
+async function speakWhole(state, text, render, options, signal) {
+  prepareAudio();
+  const context = audioContext;
+  if (!context) return 0;
+  state.preparing = true;
+  state.phrase = text;
+  state.charIndex = 0;
+  render();
+  const response = await fetch(options.url, {
+    method: 'POST',
+    signal,
+    redirect: 'error',
+    cache: 'no-store',
+    headers: { 'X-CSRFToken': options.csrf },
+    body: new URLSearchParams({
+      text,
+      whole: 1,
+      language: options.language,
+      turn: options.turn || '',
+    }),
+  });
+  if (!response.ok) return 0;
+  const reader = response.body.getReader();
+  const RATE = 24000;
+  const playing = new Set();
+  const levels = []; // The loudness of each scheduled piece, for the mouth.
+  let odd = new Uint8Array(0);
+  let begin = 0,
+    next = 0,
+    heard = 0,
+    broken = false,
+    complete = false,
+    frame;
+  const cancel = () => playing.forEach((source) => source.stop());
+  signal.addEventListener('abort', cancel, { once: true });
+  // The length is unknown until the end, so the position starts as an estimate.
+  const position = (now) => {
+    const length = complete ? heard : Math.max(heard, text.length / 14);
+    return Math.min(text.length - 1, Math.floor((text.length * (now - begin)) / length));
+  };
+  function progress() {
+    if (signal.aborted) return;
+    const now = context.currentTime;
+    while (levels.length && levels[0].end < now) levels.shift();
+    state.audioLevel = levels[0]?.start <= now ? levels[0].level : 0;
+    const index = Math.max(state.charIndex, position(now));
+    state.wordTime = performance.now();
+    if (index !== state.charIndex) {
+      state.charIndex = index;
+      render();
+    }
+    frame = requestAnimationFrame(progress);
+  }
+  function play(samples) {
+    const buffer = context.createBuffer(1, samples.length, RATE);
+    buffer.copyToChannel(samples, 0);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    if (!begin) {
+      begin = next = context.currentTime + 0.15;
+      state.voice = 'provider';
+      state.preparing = false;
+      state.speaking = true;
+      render();
+      progress();
+    }
+    // After a gap in the network the sound goes on a moment later.
+    const late = context.currentTime + 0.05 - next;
+    if (late > 0) {
+      next += late;
+      begin += late;
+    }
+    for (let i = 0; i < samples.length; i += 1200) {
+      const part = samples.subarray(i, i + 1200);
+      const energy = part.reduce((sum, x) => sum + x * x, 0) / part.length;
+      const start = next + i / RATE;
+      levels.push({
+        start,
+        end: start + part.length / RATE,
+        level: Math.min(1, Math.sqrt(energy) * 10),
+      });
+    }
+    playing.add(source);
+    source.onended = () => {
+      source.disconnect();
+      playing.delete(source);
+    };
+    source.start(next);
+    next += buffer.duration;
+    heard += buffer.duration;
+  }
+  try {
+    for (;;) {
+      let piece;
+      try {
+        piece = await reader.read();
+      } catch {
+        broken = true;
+        break;
+      }
+      if (signal.aborted) return;
+      if (context.state !== 'running') throw Error('Cannot play audio');
+      if (piece.done) break;
+      const bytes = new Uint8Array(odd.length + piece.value.length);
+      bytes.set(odd);
+      bytes.set(piece.value, odd.length);
+      const size = bytes.length - (bytes.length % 2);
+      odd = bytes.slice(size);
+      if (!size) continue;
+      const view = new DataView(bytes.buffer, 0, size);
+      const samples = new Float32Array(size / 2);
+      for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+      play(samples);
+    }
+    if (signal.aborted) return;
+    if (!begin) return 0;
+    complete = !broken;
+    const end = broken ? position(next) : undefined;
+    while (!signal.aborted && context.currentTime < next)
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    // The rest is read by phrases, from the start of the word that was cut.
+    return end === undefined ? undefined : Math.max(0, text.lastIndexOf(' ', end));
+  } finally {
+    cancelAnimationFrame(frame);
+    signal.removeEventListener('abort', cancel);
+    if (!signal.aborted) state.audioLevel = 0;
+  }
+}
+
+async function speakReply(state, text, render, options, signal) {
+  let first = 0;
+  if (options.titles[options.language])
+    first = await speakWhole(state, text, render, options, signal);
+  if (first === undefined || signal.aborted) return;
+  await speakFromServer(state, text, render, options, signal, first);
+}
+
+async function speakFromServer(state, text, render, options, signal, from = 0) {
   prepareAudio();
   const context = audioContext;
   if (!context) throw Error('No audio context');
-  const chunks = phrases(text);
-  if (!chunks.length) throw Error('No speech');
+  const chunks = phrases(text, from);
+  if (!chunks.length) {
+    if (from) return;
+    throw Error('No speech');
+  }
   async function load(chunk) {
     const response = await fetch(options.url, {
       method: 'POST',
@@ -73,7 +215,7 @@ async function speakFromServer(state, text, render, options, signal) {
   }
   state.preparing = true;
   state.phrase = text;
-  state.charIndex = 0;
+  state.charIndex = from;
   render();
   let pending = load(chunks[0]);
   for (const [index, chunk] of chunks.entries()) {
@@ -142,7 +284,7 @@ export function speak(state, text, language, render, failed, ended, options) {
   state.spoken = spoken;
   if (arabic || options.titles.en) {
     playback = new AbortController();
-    speakFromServer(state, text, render, { ...options, language: spoken }, playback.signal)
+    speakReply(state, text, render, { ...options, language: spoken }, playback.signal)
       .then(() => {
         if (myToken !== token) return;
         silence(state);
