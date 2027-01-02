@@ -57,6 +57,7 @@ READY = (
     Provider.Kind.ANTHROPIC,
     Provider.Kind.OPENAI_COMPATIBLE,
     Provider.Kind.AZURE_SPEECH,
+    Provider.Kind.GEMINI_SPEECH,
 )
 
 
@@ -381,6 +382,10 @@ def persona_page(request):
         tried_with=entry.title if entry else "",
         problem=trouble,
         versions=Persona.objects.exclude(pk=latest.pk)[:20],
+        voices=voice_items(),
+        speech=Provider.objects.filter(
+            kind__in=(Provider.Kind.AZURE_SPEECH, Provider.Kind.GEMINI_SPEECH)
+        ).exists(),
     )
 
 
@@ -513,25 +518,16 @@ def inbox_page(request):
     )
 
 
-@confirmed
-@require_http_methods(["GET", "POST"])
-def voice_page(request):
-    """Choose a voice for each language, and listen before saving."""
-    action = request.POST.get("action", "")
-    language = request.POST.get("language", "")
-    rows = voices.chosen()
-    if request.method == "POST" and (
-        action not in ("save", "listen") or language not in rows
-    ):
-        return HttpResponseBadRequest()
+def voice_items(data=None, language=""):
+    """A form for each language of the persona's voice."""
     items = []
-    for code, row in rows.items():
+    for code, row in voices.chosen().items():
         form = VoiceForm(
-            request.POST if code == language else None,
+            data if code == language else None,
             prefix=code,
-            entries=voices.choices(code, row.entry),
+            offered=voices.offered(code, row.entry),
             device="الصوت المحلي" if code == "ar" else "صوت المتصفح",
-            initial={"entry": row.entry_id, "speed": row.speed},
+            initial={"entry": voices.value_of(row.entry), "speed": row.speed},
         )
         last = Call.objects.filter(model=row.entry, purpose="speak").first()
         items.append(
@@ -544,22 +540,38 @@ def voice_page(request):
                 "problem": last and describe(last.error, row.entry.provider),
             }
         )
+    return items
+
+
+@confirmed
+@require_http_methods(["GET", "POST"])
+def voice_page(request):
+    """Save or play a voice. The choices themselves are on the persona's page."""
+    back = redirect(reverse("persona") + "#voice")
+    if request.method == "GET":
+        return back
+    action = request.POST.get("action", "")
+    language = request.POST.get("language", "")
+    if action not in ("save", "listen") or language not in voices.chosen():
+        return HttpResponseBadRequest()
+    form = next(
+        item["form"]
+        for item in voice_items(request.POST, language)
+        if item["code"] == language
+    )
     if action == "listen":
-        return _listen(
-            language, next(i for i in items if i["code"] == language)["form"]
-        )
-    if action == "save":
-        form = next(item["form"] for item in items if item["code"] == language)
-        if form.is_valid():
-            try:
-                voices.save(request.user, language, **form.cleaned_data)
-            except services.Conflict as exc:
-                form.add_error(None, str(exc))
-            else:
-                messages.success(request, "حُفظ الصوت، ويعمل من الرد التالي.")
-                return redirect("voice")
-    offered = Provider.objects.filter(kind=Provider.Kind.AZURE_SPEECH).exists()
-    return portal_page(request, "voice.html", items=items, offered=offered)
+        return _listen(language, form)
+    if not form.is_valid():
+        messages.error(request, "راجع الصوت والسرعة. لم يُحفظ شيء.")
+        return back
+    values = form.cleaned_data
+    try:
+        voices.choose(request.user, language, values["entry"], values["speed"])
+    except services.Conflict as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "حُفظ الصوت، ويعمل من الرد التالي.")
+    return back
 
 
 def _listen(language, form):
@@ -570,8 +582,9 @@ def _listen(language, form):
 
     if not form.is_valid():
         return refuse("راجع الصوت والسرعة.")
-    entry, text = form.cleaned_data["entry"], voices.sample(language)
+    text, entry = voices.sample(language), None
     try:
+        entry = voices.entry_for(form.cleaned_data["entry"])
         if entry:
             audio = gateway.speak(entry, text, form.cleaned_data["speed"]).data
         elif language == Voice.LANGUAGES[0][0]:

@@ -2,9 +2,11 @@
 
 import base64
 import binascii
+import io
 import json
 import re
 import unicodedata
+import wave
 from dataclasses import dataclass
 from time import monotonic
 from urllib.parse import urlsplit
@@ -21,6 +23,7 @@ from urllib3.exceptions import HTTPError, NewConnectionError, ReadTimeoutError
 from .providers import is_local, is_public_address
 
 ANTHROPIC_URL = "https://api.anthropic.com"
+GEMINI_URL = "https://generativelanguage.googleapis.com"
 CONNECT_TIMEOUT = 5
 MAX_BODY = 2_000_000
 MAX_DRAWING = 20_000_000
@@ -432,6 +435,127 @@ class AzureSpeechAdapter(HttpAdapter):
             raise ProviderError("incomplete", lost=True)
         request_id = response.headers.get("x-requestid", "")[:120]
         return Audio(body, request.characters, request_id=request_id)
+
+
+class GeminiSpeechAdapter(HttpAdapter):
+    """Google's voices. The sound is 24 kHz mono and arrives while it is being made."""
+
+    # Each has its own daily allowance and both know the same voices. Best first.
+    MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
+    RATE = 24_000
+    LONGEST = 180  # Seconds to make one reply.
+    MAX_LINE = 4_000_000
+
+    def __init__(self, key, base_url=GEMINI_URL):
+        super().__init__("", base_url)
+        self.headers["x-goog-api-key"] = key
+
+    def list_models(self):
+        query = {"language_code": "ar-EG", "page_size": 1000}
+        data, _ = self._call("GET", "/v1beta/voices", 15, params=query)
+        try:
+            return sorted(str(item["id"]) for item in data["voices"])
+        except (KeyError, TypeError):
+            raise ProviderError("incomplete") from None
+
+    def generate(self, request):
+        """The same sound as one WAV file."""
+        sound = b"".join(self.stream(request))
+        data = io.BytesIO()
+        with wave.open(data, "wb") as out:
+            out.setparams((1, 2, self.RATE, 0, "NONE", ""))
+            out.writeframes(sound)
+        return Audio(data.getvalue(), request.characters)
+
+    def stream(self, request):
+        """Yield 16-bit samples. Only a request that Google refused is sent again."""
+        for model in self.MODELS:
+            try:
+                yield from self._read(model, request)
+                return
+            except ProviderError as exc:
+                if exc.code != "rate_limited" or model == self.MODELS[-1]:
+                    raise
+
+    def _payload(self, model, request):
+        style = "natural, friendly everyday conversation"
+        if request.speed:
+            much = "slightly" if abs(request.speed) <= 15 else "much"
+            pace = "faster" if request.speed > 0 else "slower"
+            style += f", speaking {much} {pace} than usual"
+        text = {
+            "type": "text",
+            "text": request.text,
+            "annotations": [{"type": "speech_metadata", "style": style}],
+        }
+        return {
+            "model": model,
+            "stream": True,
+            "store": False,
+            "input": [{"type": "user_input", "content": [text]}],
+            "response_format": {"type": "audio"},
+            "generation_config": {"speech_config": [{"voice": request.voice}]},
+        }
+
+    def _read(self, model, request):
+        deadline = monotonic() + self.LONGEST
+        odd = b""  # Half a sample, until the rest of it arrives.
+        heard = finished = False
+        try:
+            with (
+                self._session() as session,
+                session.post(
+                    self.base_url + "/v1beta/interactions",
+                    headers=self.headers,
+                    json=self._payload(model, request),
+                    timeout=(CONNECT_TIMEOUT, request.timeout),
+                    allow_redirects=False,
+                    stream=True,
+                ) as response,
+            ):
+                if response.status_code != 200:
+                    raise _status_error(response.status_code)
+                while line := response.raw.readline(self.MAX_LINE):
+                    if monotonic() > deadline:
+                        raise ProviderError("timeout", lost=True)
+                    if not line.startswith(b"data:"):
+                        continue
+                    sound, done = self._event(line[5:].strip())
+                    finished = finished or done
+                    sound = odd + sound
+                    whole = len(sound) & ~1
+                    odd = sound[whole:]
+                    if whole:
+                        heard = True
+                        yield sound[:whole]
+        except requests.ConnectTimeout:
+            raise ProviderError("timeout") from None
+        except (requests.Timeout, ReadTimeoutError):
+            raise ProviderError("timeout", lost=True) from None
+        except (requests.RequestException, HTTPError, OSError) as exc:
+            reason = getattr(exc.args[0] if exc.args else None, "reason", None)
+            unsent = isinstance(reason, NewConnectionError)
+            raise ProviderError("unavailable", lost=not unsent) from None
+        if not (heard and finished):
+            raise ProviderError("incomplete", lost=True)
+
+    @staticmethod
+    def _event(line):
+        """The sound in one event, and whether the reply is complete."""
+        if line == b"[DONE]":
+            return b"", False
+        try:
+            event = json.loads(line)
+            kind = event.get("event_type")
+            if kind == "step.delta" and event["delta"].get("type") == "audio":
+                return base64.b64decode(event["delta"].get("data") or ""), False
+            if kind == "interaction.completed":
+                return b"", event["interaction"].get("status") == "completed"
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise ProviderError("incomplete", lost=True) from None
+        if kind == "error":
+            raise ProviderError("unavailable", lost=True)
+        return b"", False
 
 
 class SubscriptionAdapter:

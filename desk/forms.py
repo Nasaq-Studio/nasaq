@@ -120,11 +120,16 @@ class ProviderForm(forms.Form):
             region = self.fields["base_url"]
             region.label = "المنطقة"
             region.help_text = "مثل westeurope. تجدها بجانب المفتاح في صفحة Keys and Endpoint في Azure."
+        elif kind != "openai_compatible":
+            del self.fields["base_url"]
+        if kind.endswith("_speech"):
             notes = self.fields["share_notes"]
             notes.label = "السماح بنطق الردود التي قد تحتوي على ملاحظات"
             notes.help_text = "دون ذلك ينطق هذه الردود الصوت المحلي. ردود الموديل المحلي لا تُرسل أبدًا."
-        elif kind != "openai_compatible":
-            del self.fields["base_url"]
+        if kind == "gemini_speech":
+            notes.help_text += (
+                " في الاستخدام المجاني تستخدم جوجل النصوص لتحسين منتجاتها."
+            )
         if subscription:  # Paid by the plan, not per call.
             del self.fields["monthly_limit"]
 
@@ -143,6 +148,7 @@ class NewProviderForm(ProviderForm):
             "claude_cli": "اشتراك Claude",
             "codex_cli": "اشتراك ChatGPT",
             "azure_speech": "Azure Speech",
+            "gemini_speech": "Gemini",
         }
         subscription = kind.endswith("_cli")
         super().__init__(
@@ -169,13 +175,13 @@ class NewModelForm(forms.Form):
         super().__init__(*args, **kwargs)
         if speech:
             self.fields["identifier"] = forms.RegexField(
-                r"\A(ar|en)-[A-Z]{2}-[A-Za-z0-9:-]+\Z",
+                r"\A(ar|en)-[A-Za-z]{2}-[A-Za-z0-9:-]+\Z",
                 label="معرّف الصوت",
                 max_length=120,
                 widget=forms.TextInput(
                     attrs={"dir": "ltr", "placeholder": "ar-EG-SalmaNeural"}
                 ),
-                error_messages={"invalid": "اكتب معرّف صوت عربي أو إنجليزي من Azure."},
+                error_messages={"invalid": "اكتب معرّف صوت عربي أو إنجليزي."},
             )
         if names:
             self.fields["identifier"].widget = forms.Select(
@@ -205,7 +211,7 @@ class ModelForm(forms.Form):
             del self.fields["output_price"], self.fields["max_output"]
             price = self.fields["input_price"]
             price.label = "السعر لكل مليون حرف بالدولار"
-            price.help_text = "من صفحة أسعار Azure Speech. دون سعر لا يعمل حد الصرف."
+            price.help_text = "من صفحة أسعار البروفايدر. دون سعر لا يعمل حد الصرف. سعر Gemini تقديري، واكتب صفر لو حسابك مجاني."
             self.fields["enabled"].label = "الصوت مفعّل"
         if subscription:  # The programs accept neither a price nor an output limit.
             for name in ("input_price", "output_price", "max_output"):
@@ -471,7 +477,7 @@ class InboxForm(forms.Form):
 
 
 class VoiceForm(forms.Form):
-    entry = ModelChoice(None, label="الصوت", required=False)
+    entry = forms.ChoiceField(label="الصوت", required=False)
     speed = forms.IntegerField(
         label="السرعة بالنسبة المئوية",
         min_value=-50,
@@ -479,10 +485,14 @@ class VoiceForm(forms.Form):
         help_text="صفر للسرعة العادية، و10 أسرع قليلًا، و-10 أبطأ. لأصوات البروفايدرز فقط.",
     )
 
-    def __init__(self, *args, entries, device, **kwargs):
+    def __init__(self, *args, offered, device, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["entry"].queryset = entries
-        self.fields["entry"].empty_label = device
+        # The page's script splits the group names into a provider and its voices.
+        groups = [
+            (f"{provider} · {group}" if group else provider, options)
+            for provider, group, options in offered
+        ]
+        self.fields["entry"].choices = [("", device), *groups]
 
 
 def plain_name(value):

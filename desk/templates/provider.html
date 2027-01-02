@@ -18,7 +18,7 @@
 </p>
 {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
 {% if blocked %}<p role="alert">{{ blocked }}</p>{% elif missing_key %}<p class="note">أضف المفتاح لتتمكن من الاختبار والتفعيل.</p>{% endif %}
-{% if row.is_speech and row.enabled %}<p class="note">اختر الصوت المستخدم من <a href="{% url 'voice' %}">صفحة الصوت</a>.</p>{% endif %}
+{% if row.is_speech and row.enabled %}<p class="note">اختر الصوت المستخدم من <a href="{% url 'persona' %}#voice">إعدادات الشخصية</a>.</p>{% endif %}
 <div class="columns">
   <section class="panel">
     <h2>{% if row.is_speech %}الأصوات{% else %}الموديلات{% endif %}</h2>

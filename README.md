@@ -24,13 +24,16 @@ In the talking mode, try `Remember the website is called Moon.` then `What is th
 
 ### Voices
 
-Replies are read by the voices on this device until you choose others at `/admin/voice/`. The first supported provider is [Azure Speech](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts), which has Egyptian voices such as `ar-EG-SalmaNeural` and `ar-EG-ShakirNeural`.
+Replies are read by the voices on this device until you choose others in the persona's settings at `/admin/persona/`. Two providers have Egyptian voices:
 
-1. Create a Speech resource in Azure and copy its key and region.
-2. At `/admin/`, add **Azure Speech** with them, fetch the list, add a voice, enter its price per million characters and enable both.
-3. At `/admin/voice/`, choose a voice for each language, listen and save.
+- **Gemini** has 92 of them, for men and women from 22 to 73. Create a key in [Google AI Studio](https://aistudio.google.com/apikey).
+- [Azure Speech](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts) has `ar-EG-SalmaNeural` and `ar-EG-ShakirNeural`. Create a Speech resource and copy its key and region.
 
-- The provider receives the text of each reply that it reads, one sentence at a time. Nasaq stores no audio.
+1. At `/admin/`, add the provider with its key and enable it. For Azure also fetch the list, add a voice, enter its price per million characters and enable it.
+2. In the persona's settings choose the provider and the voice for each language, listen and save.
+
+- The provider receives the text of each reply that it reads. Azure gets one sentence at a time. Gemini gets the whole reply in one request, and playback starts while the rest is being made. Nasaq stores no audio.
+- On 2 January 2027 a free Gemini key allowed 3 requests a minute and 10 a day for each of its two speech models. Nasaq uses the second when the first is used up, which makes about 20 replies a day. Google uses the text of free requests to improve its products. The price of a new Gemini voice is an estimate of the paid one. Set it to zero for a free key.
 - The server checks the stored reply first. Replies written with notes, and replies that show project data, go to the provider only if you allow it in its settings. Replies of a local model never do.
 - The local voice takes over for those replies, when the provider fails, and at the monthly spending limit. After a failure the provider is tried again a minute later.
 

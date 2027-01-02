@@ -129,6 +129,7 @@ class Provider(models.Model):
         CLAUDE_CLI = "claude_cli", "اشتراك Claude Code"
         CODEX_CLI = "codex_cli", "اشتراك Codex"
         AZURE_SPEECH = "azure_speech", "Azure Speech"
+        GEMINI_SPEECH = "gemini_speech", "Gemini Speech"
 
     SUBSCRIPTIONS = frozenset({Kind.CLAUDE_CLI, Kind.CODEX_CLI})
     WITH_ADDRESS = frozenset({Kind.OPENAI_COMPATIBLE, Kind.AZURE_SPEECH})
@@ -172,7 +173,12 @@ class Provider(models.Model):
     @property
     def is_speech(self):
         """It reads text aloud. Its models are voices, priced per character."""
-        return self.kind == self.Kind.AZURE_SPEECH
+        return self.kind in (self.Kind.AZURE_SPEECH, self.Kind.GEMINI_SPEECH)
+
+    @property
+    def reads_whole(self):
+        """It is sent a whole reply at once, because it allows few requests a day."""
+        return self.kind == self.Kind.GEMINI_SPEECH
 
 
 class ModelEntry(models.Model):

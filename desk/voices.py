@@ -8,13 +8,19 @@ from dataclasses import dataclass
 
 from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
 
 from . import gateway, identity, providers, speech
 from .adapters import ProviderError
 from .errors import Conflict
-from .models import Event, ModelEntry, Turn, Voice
+from .gemini_voices import EGYPTIAN, LABELS
+from .models import Event, ModelEntry, Provider, Turn, Voice
 from .vault import VaultError
 
+MAX_WHOLE = 5000  # Characters of one reply read at once.
+# Google's paid price is about this much. The owner corrects it on the voice's page.
+GEMINI_PRICE = 35_000_000  # Micro-USD per million characters.
 REST = 60  # After a failure, seconds without trying the provider again.
 
 # Spoken by the studio itself. They hold no project data.
@@ -72,7 +78,8 @@ def titles():
 def choices(language, current=None):
     """Enabled voices of this language, and the current one so saving keeps it."""
     rows = ModelEntry.objects.select_related("provider").filter(
-        identifier__startswith=f"{language}-"
+        Q(identifier__startswith=f"{language}-")
+        | Q(provider__kind=Provider.Kind.GEMINI_SPEECH)
     )
     ids = [
         entry.pk
@@ -80,6 +87,78 @@ def choices(language, current=None):
         if entry.provider.is_speech and (providers.usable(entry) or entry == current)
     ]
     return rows.filter(pk__in=ids).order_by("provider__name", "identifier")
+
+
+def _gemini(pk):
+    return Provider.objects.filter(pk=pk, kind=Provider.Kind.GEMINI_SPEECH).first()
+
+
+def value_of(entry):
+    """How a form names a voice. Listening adds an entry, and must not change this."""
+    if entry and entry.provider.reads_whole and entry.identifier in LABELS:
+        return f"{entry.provider_id}:{entry.identifier}"
+    return str(entry.pk) if entry else ""
+
+
+def offered(language, current=None):
+    """`(provider, group, [(value, label)])` for the persona's page.
+
+    Google's voices read both languages. They are listed before they have an entry.
+    """
+    found = []
+    entries = list(choices(language, current))
+    for provider in Provider.objects.filter(enabled=True).order_by("name"):
+        if not provider.reads_whole or providers.missing_key(provider):
+            continue
+        known = {entry.identifier: entry for entry in provider.models.all()}
+        for group, rows in EGYPTIAN:
+            options = []
+            for name, label in rows:
+                entry = known.get(name)
+                shown = entry.label if entry and entry.label else label
+                options.append((f"{provider.pk}:{name}", shown))
+            found.append((provider.name, group, options))
+    listed = {value for _, _, options in found for value, _ in options}
+    others = {}
+    for entry in entries:
+        if value_of(entry) not in listed:
+            rows = others.setdefault(entry.provider.name, [])
+            rows.append((value_of(entry), str(entry)))
+    return found + [(name, "", options) for name, options in others.items()]
+
+
+def entry_for(value):
+    """The entry behind a value from `offered`. Adds one of Google's, still disabled."""
+    if not value:
+        return None
+    pk, _, name = value.partition(":")
+    if not name:
+        return ModelEntry.objects.select_related("provider").get(pk=pk)
+    provider = _gemini(pk)
+    if provider is None or name not in LABELS:
+        raise Conflict("الصوت ده مش موجود.")
+    priced = provider.models.exclude(input_price=None).order_by("-priced_at").first()
+    entry, _ = ModelEntry.objects.select_related("provider").get_or_create(
+        provider=provider,
+        identifier=name,
+        defaults={
+            "label": LABELS[name],
+            "input_price": priced.input_price if priced else GEMINI_PRICE,
+            "output_price": 0,
+            "priced_at": priced.priced_at if priced else timezone.now(),
+        },
+    )
+    return entry
+
+
+@transaction.atomic
+def choose(actor, language, value, speed):
+    """Save a choice of the persona's page. Choosing one of Google's turns it on."""
+    entry = entry_for(value)
+    if entry and entry.provider.reads_whole and not entry.enabled:
+        entry.enabled = True
+        entry.save(update_fields=["enabled"])
+    return save(actor, language, entry, speed)
 
 
 @transaction.atomic
@@ -118,6 +197,39 @@ def may_leave(text, turn, provider):
     return provider.share_notes or bool(turn.source and not turn.shared_notes)
 
 
+def recite(text, language, turn_id=None):
+    """Read a whole reply with a voice that takes one: `(sound, source)`.
+
+    Without sound, the browser asks for one phrase at a time instead.
+    """
+    text = text.strip()
+    entry = active(chosen()[language])
+    if not entry or not entry.provider.reads_whole:
+        return None, ""
+    if not text or len(text) > MAX_WHOLE or not any(c.isalnum() for c in text):
+        return None, "failed"
+    turn = Turn.objects.filter(pk=turn_id).first() if turn_id else None
+    if not may_leave(text, turn, entry.provider):
+        return None, "private"
+    if cache.get(_resting(entry)):
+        return None, "failed"
+    try:
+        speed = chosen()[language].speed
+        return gateway.read_aloud(entry, _plain(text), speed), "provider"
+    except (ProviderError, VaultError, Conflict) as exc:
+        _rest(entry, exc)
+        return None, "failed"
+
+
+def _plain(text):
+    return text.translate(str.maketrans("", "", "*#_`"))
+
+
+def _rest(entry, exc):
+    if getattr(exc, "code", "") not in gateway.NOT_SENT:
+        cache.set(_resting(entry), True, REST)
+
+
 def say(text, language, turn_id=None):
     """Read one phrase of a reply. Raises SpeechError when the local voice cannot."""
     text = text.strip()
@@ -129,14 +241,13 @@ def say(text, language, turn_id=None):
         turn = Turn.objects.filter(pk=turn_id).first() if turn_id else None
         if not may_leave(text, turn, entry.provider):
             source = "private"
-        elif cache.get(_resting(entry)):
-            source = "failed"
+        elif entry.provider.reads_whole or cache.get(_resting(entry)):
+            source = "failed"  # `recite` has already tried a voice that reads it whole.
         else:
             try:
-                plain = text.translate(str.maketrans("", "", "*#_`"))
-                return Spoken(gateway.speak(entry, plain, row.speed).data, "provider")
+                sound = gateway.speak(entry, _plain(text), row.speed).data
+                return Spoken(sound, "provider")
             except (ProviderError, VaultError, Conflict) as exc:
                 source = "failed"
-                if getattr(exc, "code", "") not in gateway.NOT_SENT:
-                    cache.set(_resting(entry), True, REST)
+                _rest(entry, exc)
     return Spoken(speech.synthesize(text) if language == "ar" else None, source)

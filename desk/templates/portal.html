@@ -20,7 +20,7 @@
     <span><strong>اقتراح الملاحظات</strong><small>{% if suggester.primary %}<bdi>{{ suggester.primary.title }}</bdi>{% else %}لم تختر موديلًا بعد{% endif %}</small></span>
     {% if not suggester.enabled %}<span class="tag">معطّل</span>{% elif not suggester_usable %}<span class="tag failed">الموديل معطّل</span>{% elif suggester.error %}<span class="tag failed">فشل آخر فحص</span>{% else %}<span class="tag accepted">يعمل</span>{% endif %}
   </a>
-  <a class="row line" href="{% url 'voice' %}">
+  <a class="row line" href="{% url 'persona' %}#voice">
     <span><strong>الصوت</strong><small>{% for use in spoken %}{{ use.label }}: {% if use.row.entry %}<bdi>{{ use.row.entry.title }}</bdi>{% else %}محلي{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</small></span>
     {% for use in spoken %}{% if use.row.entry and not use.on %}<span class="tag failed">صوت {{ use.label }} معطّل</span>{% endif %}{% endfor %}
   </a>
