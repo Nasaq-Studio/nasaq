@@ -22,6 +22,7 @@ from . import (
     permits,
     providers,
     review,
+    runner,
     sites,
     team,
     usage,
@@ -43,6 +44,7 @@ from .models import (
     Site,
     Watch,
 )
+from .runner import RunnerError
 from .vault import VaultError
 
 log = logging.getLogger(__name__)
@@ -63,7 +65,7 @@ WAITS = "المهمة مستنية وهكمّلها لوحدي لما ينفع."
 
 SYSTEM = (
     "You work as the owner's digital copy on the website that is named below, signed in "
-    "to your own account there. You cannot run anything. Your whole reply is plain text: one "
+    "to your own account there. You have no tools here. Your whole reply is plain text: one "
     "JSON object, without a code fence, that says what to do next. The owner's program "
     "does it and sends you the new page.\n"
     'Every reply has "why": one or two short sentences in Egyptian Arabic for the '
@@ -80,6 +82,10 @@ SYSTEM = (
     f"{', '.join(files.TYPES)}\n"
     '{"why": "...", "do": "attach", "n": 7, "files": ["report.md"]} to put your files '
     "in a numbered file field. Give every file that it should hold\n"
+    '{"why": "...", "do": "run", "file": "test_report.py"} to run one of your own .py '
+    "or .js files next to your other files, and read what it prints. It has only the "
+    "standard library, no internet, and 20 seconds. Use it to test code and to check "
+    "sums\n"
     '{"why": "...", "do": "watch", "name": "...", "until": "..."} to keep an eye on the '
     "page that is open now, also after this mission. A program reads it every few "
     "minutes and tells you when something is new. Name the page in Egyptian Arabic. "
@@ -110,8 +116,8 @@ SYSTEM = (
     "- When you were hired, do the work itself. Open the files of the client and read "
     "them, write every deliverable in full, compare it with each thing the client "
     "asked for, then attach it and send it. Never deliver a promise, a placeholder or "
-    "an unfinished file, and never say that you ran or tested something, because you "
-    "cannot run anything. If the work needs more than text files, ask the owner.\n"
+    "an unfinished file. Test the code that you can run, and never say that you "
+    "tested something unless a run above shows it. If the work needs more than text files, ask the owner.\n"
     "- Before you start the work of a client, write brief.md: the client's whole "
     "request, copied word for word from the page. A reviewer compares your files with "
     "it before they are sent. Correct what the reviewer finds, then send again. Do not "
@@ -376,6 +382,8 @@ def parse(text):
             if type(names) is not list or not 1 <= len(names) <= 10:
                 raise ValueError
             detail = {"n": data["n"], "files": [str(name) for name in names]}
+        elif kind == "run" and type(data["file"]) is str:
+            detail = {"name": data["file"][:100]}
         elif kind == "watch" and data["name"].strip():
             until = " ".join(str(data.get("until") or "").split())[:200]
             detail = {"name": " ".join(data["name"].split())[:100], "until": until}
@@ -405,6 +413,8 @@ REASONS = {
     "not_clicked": "the site did not respond to it",
     "bad_file": "the file is too large, too many, or its name or type is not allowed",
     "no_file": "you have no file of that name",
+    "not_run": "only your own .py and .js files can be run",
+    "no_runner": "programs cannot be run now, so do not say that you tested it",
     "bad_code": "the site did not accept the code",
     "not_allowed": "the site tried to send data in a way that the owner could not see "
     "first, so nothing was sent",
@@ -417,8 +427,9 @@ REASONS = {
 
 
 def history(mission):
-    lines = []
-    for number, move in enumerate(mission.moves.all(), 1):
+    lines, moves = [], list(mission.moves.all())
+    runs = [move.pk for move in moves if "out" in move.detail][-2:]
+    for number, move in enumerate(moves, 1):
         detail, text = move.detail, move.kind
         if move.kind == "click":
             text += f" {detail.get('name', detail['n'])}"
@@ -430,7 +441,7 @@ def history(mission):
             )
         elif move.kind == "ask":
             text += f" {json.dumps(detail['question'], ensure_ascii=False)}"
-        elif move.kind in ("write", "attach"):
+        elif move.kind in ("write", "attach", "run"):
             text += f" {json.dumps(detail.get('files') or detail['name'])}"
         elif move.kind == "watch":
             text += f" {json.dumps(detail['name'], ensure_ascii=False)}"
@@ -444,8 +455,10 @@ def history(mission):
             if "file" in detail and move.kind == "click":
                 text += " which brought you a file"
             text += f": {REASONS.get(move.error) or RESULTS.get(move.state, '')}"
-        if move.error == "review":
-            found = json.dumps(detail["review"]["problems"], ensure_ascii=False)
+        if "out" in detail:
+            text += f", {runner.tell(detail, move.pk in runs)}"
+        if found := detail.get("review", {}).get("problems"):
+            found = json.dumps(found, ensure_ascii=False)
             text += f". The reviewer: {found}"
         if move.why:  # Earlier pages are not sent again, so this is its memory.
             text += f". You noted: {json.dumps(move.why, ensure_ascii=False)}"
@@ -642,11 +655,14 @@ def _ask_again(mission, move, asked):
     if current.state != Mission.State.ACTIVE:
         return
     permit = _permit(mission, asked["form"]) if move.permit_id else None
+    detail = move.detail | asked | {"files": []}
+    if "review" in detail:  # It was about something else.
+        detail["review"], permit = {"problems": []}, None
     # Another move, so that a late approval of the first one does not count for it.
     mission.moves.create(
         kind=move.kind,
         why=move.why,
-        detail=move.detail | asked | {"files": []},
+        detail=detail,
         permit=permit,
         state=Move.State.APPROVED if permit else Move.State.WAITING,
     )
@@ -765,6 +781,7 @@ def _think(mission, row):
                     detail["review"] = verdict
                     rounds = mission.moves.filter(error="review").count()
                     if verdict["problems"] and rounds < review.ROUNDS:
+                        permit = None
                         raise BrowserError("review")
                     if not verdict.get("ok"):
                         permit = None  # The owner decides.
@@ -785,6 +802,12 @@ def _think(mission, row):
                 detail["name"] = name[:100]
                 raise BrowserError("bad_file")
             detail["file"] = files.save(mission, name, text.encode(), made=True).pk
+        elif kind == "run":
+            rows = files.latest(mission)
+            mine = [row for row in rows if row.made and row.name == detail["name"]]
+            if not mine or not detail["name"].endswith(runner.TYPES):
+                raise BrowserError("not_run")
+            detail |= runner.run(detail["name"], rows) | {"ran": mine[0].pk}
         elif kind == "attach":
             rows = files.pick(mission, detail["files"])
             if rows is None:
@@ -812,6 +835,8 @@ def _think(mission, row):
         ):
             raise
         state, error = Move.State.FAILED, exc.code
+    except RunnerError:
+        state, error = Move.State.FAILED, "no_runner"
     _record(mission, kind, why, detail, state, error, then, permit)
 
 
@@ -871,6 +896,8 @@ PROBLEMS = {  # Of one move, for the owner.
     "not_clicked": "لم يستجب الموقع للضغطة.",
     "bad_file": "الملف أكبر من المسموح، أو اسمه أو نوعه غير مسموح.",
     "no_file": "حاول يرفق ملفًا لم يجهزه بعد.",
+    "not_run": "يقدر يشغّل ملفات .py و.js اللي كتبها هو بس.",
+    "no_runner": "تشغيل الكود مش متاح دلوقتي، فالملف ده ماتجرّبش.",
     "bad_code": "الموقع ماقبلش الكود، أو وقته خلص.",
     "not_allowed": "الموقع حاول يبعت بيانات بطريقة مانقدرش نعرضها عليك الأول، فمابعتناش حاجة.",
     "outside": "اللينك بيودّي لموقع تاني مش مسموح يفتحه.",

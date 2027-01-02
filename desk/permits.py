@@ -16,6 +16,7 @@ from .models import Event, Move, Permit
 
 PER_DAY = 5
 SHORT = 60  # A longer value is a text, not a price or a time.
+PLAIN = r"\d{1,12}(\.\d{1,6})?"
 NUMBER = r"\d{1,9}(?:,\d{3})*(?:\.\d+)?"
 
 
@@ -40,10 +41,11 @@ def _amount(value):
     A date, a range or a negative number is not one amount.
     """
     found = re.fullmatch(rf"([^\d.,:/+\-]*)({NUMBER})([^\d.,:/+\-]*)", value)
-    if not found:
+    number = found and found[2].replace(",", "")
+    if not found or not re.fullmatch(PLAIN, number):
         return None
     unit = " ".join(f"{found[1]} {found[3]}".lower().split())
-    return Decimal(found[2].replace(",", "")), unit
+    return Decimal(number), unit
 
 
 def numbers(form):
@@ -70,19 +72,36 @@ def fits(form, permit):
     return True
 
 
-def _allow(permit, form):
-    """What the owner just saw is within the limits from now on."""
+def _merged(limits, form):
+    """The limits after the owner allows this form too."""
+    limits = dict(limits)
     for name, value in numbers(form):
-        limit, amount = permit.limits.get(name), _amount(value)
+        limit, amount = limits.get(name), _amount(value)
         if not amount:
-            permit.limits[name] = value
+            limits[name] = value
             continue
         number, unit = amount
         least = most = number
         if isinstance(limit, list) and limit[2] == unit:
             least, most = min(Decimal(limit[0]), least), max(Decimal(limit[1]), most)
-        permit.limits[name] = [str(least), str(most), unit]
-    permit.save(update_fields=["limits"])
+        limits[name] = [str(least), str(most), unit]
+    return limits
+
+
+def preview(form, site):
+    """What "do not ask again" would allow, for the owner to read first."""
+    if not form.get("sends"):
+        return []
+    permit = Permit.objects.filter(
+        site=site, button=form["button"][:200], path=place(form), active=True
+    ).first()
+    limits, rows = _merged(permit.limits if permit else {}, form), []
+    for name, value in numbers(form):
+        limit = limits[name]
+        if isinstance(limit, list) and limit[0] != limit[1]:
+            value = f"{limit[0]} - {limit[1]} {limit[2]}".strip()
+        rows.append((name, value))
+    return rows
 
 
 def used(permit, besides=None):
@@ -126,7 +145,8 @@ def give(form, site, actor):
         active=True,
         defaults={"per_day": PER_DAY},
     )
-    _allow(permit, form)
+    permit.limits = _merged(permit.limits, form)
+    permit.save(update_fields=["limits"])
     if created:
         Event.objects.create(kind=Event.Kind.PERMIT_ADDED, actor=actor)
     return permit
@@ -142,11 +162,15 @@ def limit(pk, number, ranges=()):
     for name, least, most in ranges:
         if not isinstance(permit.limits.get(name), list):
             continue
-        if not all(re.fullmatch(r"\d{1,9}(\.\d{1,2})?", n) for n in (least, most)):
+        if not all(re.fullmatch(PLAIN, n) for n in (least, most)):
             raise Conflict("اكتب أرقام بس في الحدود.")
         if Decimal(least) > Decimal(most):
             raise Conflict("أقل رقم لازم يكون أصغر من أكبر رقم.")
-        permit.limits[name] = [least, most, permit.limits[name][2]]
+        permit.limits[name] = [
+            str(Decimal(least)),
+            str(Decimal(most)),
+            permit.limits[name][2],
+        ]
     permit.save(update_fields=["per_day", "limits"])
 
 

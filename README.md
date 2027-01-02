@@ -126,7 +126,8 @@ Nasaq has its own browser and works on the websites that you add, each with an a
 
 ### Files, permissions and routines
 
-- **Files.** He reads the text files that a client attaches, writes his own, such as a cleaned CSV or a report, and attaches them to the delivery. You read them on the approval screen before they go, and each mission keeps them under **شغله**. He writes text only. He cannot run code, or make images or Office files.
+- **Files.** He reads the text files that a client attaches, writes his own, such as a cleaned CSV or a report, and attaches them to the delivery. You read them on the approval screen before they go, and each mission keeps them under **شغله**. He writes text only. He cannot make images or Office files.
+- **Running code.** He can run the `.py` and `.js` files that he wrote, such as tests for his own work, in the `runner` container. It has only the standard library of Python and Node, no internet and no secrets, and it starts afresh after each program, which has 20 seconds. You see what it printed in his steps.
 - **Review.** Before a form with files is offered or sent, the same model checks them in a separate request against the client's request, without seeing his own conclusions. He corrects what it finds, twice at most. Then you see what is left on the approval screen. A permission never sends a delivery that failed this check or was not checked. It costs one more model call for each delivery, and it can miss mistakes.
 - **Permissions.** On an approval, tick **متسألنيش تاني** to let him press that button on that kind of page by himself from now on, up to a daily limit. **الصلاحيات** lists each one with what it sent, and takes it back. The prices, times and dates that you saw become its limits, by field and unit. Anything outside them waits for you, and you can widen them there. Numbers inside the text of a message are not checked. Sending, accepting and delivering are separate permissions. Give them in the practice site freely, and think twice anywhere else, because you no longer read the text before it goes.
 - **Routines.** Under **المواعيد**, write a goal and how often to start it, for example checking messages every three hours. Each run is a normal mission with the same limits and permissions, and uses the model like one. A goal that you add while he works waits in line.
@@ -352,6 +353,8 @@ docker compose exec web python manage.py makemigrations --check --dry-run
 ```bash
 docker build -t nasaq-browser:test ops/browser
 docker run --rm --init --network none --tmpfs /tmp -v "$PWD/ops/browser/test_server.py:/app/test_server.py:ro" nasaq-browser:test python test_server.py
+docker build -t nasaq-runner:test ops/runner
+docker run --rm --init --network none --read-only --tmpfs /tmp -v "$PWD/ops/runner/test_server.py:/app/test_server.py:ro" nasaq-runner:test python test_server.py
 ```
 
 يشغّل GitHub هذه الفحوص كلها على كل Pull Request (`.github/workflows/tests.yml`)، ومعها مقارنة ملفات JavaScript المبنية بمصدرها. يستخدم الاختبار قاعدة PostgreSQL مؤقتة منفصلة على شبكة اختبار. يشمل التزامن وعزل ذاكرة المشاريع وحماية المراجعة القديمة وفشل التوليد واستعادة المسار بعد الإيقاف، مع اختبار للواجهات عبر عميل Django. الاختبارات الآلية لا تقيس جودة الصياغة أو جدواها التجارية.

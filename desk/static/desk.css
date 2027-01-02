@@ -175,3 +175,5 @@ legend { font-weight:500; padding:0 }
 .small { width:84px; padding:6px 10px }
 .actions form,.actions.small { margin:0 }
 form.actions > button:not(.link) { margin-top:0 }
+.range{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.range .small{width:84px}

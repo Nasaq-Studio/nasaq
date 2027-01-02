@@ -571,6 +571,7 @@ class Move(models.Model):
         FILL = "fill", "كتابة"
         WRITE = "write", "تجهيز ملف"
         ATTACH = "attach", "إرفاق ملف"
+        RUN = "run", "تشغيل ملف"
         BACK = "back", "رجوع"
         WATCH = "watch", "متابعة صفحة"
         ASK = "ask", "سؤال لك"

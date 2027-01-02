@@ -105,7 +105,7 @@ def situation():
     moves = _steps(mission) if mission else []
     waiting = next((move for move in moves if move.state == "waiting"), None)
     if waiting and waiting.detail.get("form"):
-        waiting.numbers = permits.numbers(waiting.detail["form"])
+        waiting.numbers = permits.preview(waiting.detail["form"], mission.site)
     state = mission.state if mission else "idle"
     if state == "waiting":
         state = "ask" if waiting and waiting.kind in ASKS else "approve"
@@ -454,7 +454,9 @@ def allowed(request):
             post = request.POST.getlist
             ranges = zip(post("field"), post("least"), post("most"), strict=False)
             try:
-                permits.limit(pk, most, [[x.strip() for x in row] for row in ranges])
+                permits.limit(
+                    pk, most, [(n, a.strip(), b.strip()) for n, a, b in ranges]
+                )
                 messages.success(request, "اتحفظت الحدود.")
             except Conflict as exc:
                 messages.error(request, str(exc))
