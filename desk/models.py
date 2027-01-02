@@ -474,6 +474,8 @@ class Permit(models.Model):
     button = models.CharField(max_length=200)
     path = models.CharField(max_length=300)  # Where it is sent, with # for a number.
     per_day = models.PositiveSmallIntegerField(default=5)
+    # What its numbers may be, by field: [least, most, unit], or the exact text.
+    limits = models.JSONField(default=dict)
     active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -569,6 +571,7 @@ class Move(models.Model):
         FILL = "fill", "كتابة"
         WRITE = "write", "تجهيز ملف"
         ATTACH = "attach", "إرفاق ملف"
+        RUN = "run", "تشغيل ملف"
         BACK = "back", "رجوع"
         WATCH = "watch", "متابعة صفحة"
         ASK = "ask", "سؤال لك"
@@ -732,6 +735,7 @@ class Call(models.Model):
         ("suggest", "اقتراح الملاحظات"),
         ("speak", "نطق الردود"),
         ("browse", "استخدام المتصفح"),
+        ("review", "مراجعة التسليم"),
         ("watch", "متابعة الموقع"),
         ("look", "رسم الشكل"),
     ]

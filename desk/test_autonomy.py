@@ -8,12 +8,17 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from . import files, missions, permits, routines, services
+from . import files, missions, permits, review, routines, services
+from .adapters import ProviderError, Reply
 from .errors import Conflict
 from .models import Event, File, Mission, Move, Permit, Routine
 from .test_missions import FORM, MissionSetup, says
 
 SEND = FORM | {"sends": ["http://simulator.test/jobs/12/apply/", "", ""]}
+
+
+FINE = Reply('{"ok": true, "problems": []}', "m", 10, 5)
+BAD = Reply('{"ok": false, "problems": ["ناقص السعر"]}', "m", 10, 5)
 
 
 class FormSite(MissionSetup):
@@ -46,7 +51,8 @@ class DeliveryTests(FormSite, TestCase):
         given = self.site.did("attach")[0]["files"]
         self.assertEqual(base64.b64decode(given[0]["body"]).decode(), "# تقرير")
         self.form["files"] = [made.digest]
-        _, mission, move = self.step(says("click", n=3))
+        self.send.side_effect = [says("click", n=3), FINE]
+        _, mission, move = self.step()
         self.assertEqual((mission.state, move.detail["files"]), ("waiting", [made.pk]))
         screen = self.client.get(reverse("live")).json()["screen"]
         self.assertIn("# تقرير", screen)
@@ -108,6 +114,185 @@ class DeliveryTests(FormSite, TestCase):
         self.client.logout()
         url = reverse("mission-file", args=[row.pk])
         self.assertEqual(self.client.get(url).status_code, 302)
+
+
+class ReviewTests(FormSite, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.step(says("write", name="brief.md", text="Three prices"))
+        self.step(says("write", name="page.html", text="<h1>One price</h1>"))
+        made = File.objects.get(name="page.html")
+        self.form["files"] = [made.digest]
+
+    def deliver(self, verdict):
+        self.send.side_effect = [says("click", n=3), verdict]
+        return self.step()[1:]
+
+    def test_he_corrects_what_the_reviewer_finds_and_then_the_owner_decides(self):
+        for _ in range(2):
+            mission, move = self.deliver(BAD)
+            self.assertEqual((mission.state, move.error), ("active", "review"))
+        system, content = self.content()
+        self.assertIn("Three prices", content)
+        self.assertIn('Attached: ["page.html"]', content)
+        self.assertNotIn("سبب", content)  # Not what the writer thought of it.
+        self.assertIn("ناقص السعر", missions.history(mission))
+        mission, move = self.deliver(BAD)
+        self.assertEqual((mission.state, move.state), ("waiting", "waiting"))
+        self.assertIn("ناقص السعر", self.client.get(reverse("live")).json()["screen"])
+        self.assertEqual(self.sent(), [])
+
+    def test_what_the_last_review_found_stays_known(self):
+        permits.give(self.form, self.place, self.owner)
+        _, move = self.deliver(BAD)
+        self.assertEqual((move.error, move.permit), ("review", None))
+        self.deliver(BAD)
+        last = Reply('{"ok": false, "problems": ["الأخيرة"]}', "m", 1, 1)
+        mission, move = self.deliver(last)
+        missions.answer(mission.pk, move.pk, self.owner, "صلّحها")
+        self.assertIn("الأخيرة", missions.history(mission))
+
+    def test_another_form_is_not_called_reviewed(self):
+        permits.give(self.form, self.place, self.owner)
+        mission, move = self.deliver(FINE)
+        other = {"form": self.form | {"fields": [["Bid", "90"]]}, "seal": "t" * 64}
+        with patch("desk.browser.call", return_value=other):
+            missions._send(mission, move)
+        move = Move.objects.last()
+        self.assertEqual((move.state, move.permit), ("waiting", None))
+        self.assertEqual(move.detail["review"], {"problems": []})
+
+    def test_a_permit_does_not_send_what_was_not_found_good(self):
+        permits.give(self.form, self.place, self.owner)
+        said = ("Looks good!", '{"ok":false,"problems":[null]}')
+        unclear = [Reply(text, "m", 1, 1) for text in said]
+        for verdict in (*unclear, ProviderError("timeout")):
+            mission, move = self.deliver(verdict)
+            self.assertEqual((mission.state, move.permit), ("waiting", None))
+            self.assertIn("ماتراجعش", self.client.get(reverse("live")).json()["screen"])
+            missions.answer(mission.pk, move.pk, self.owner, "تاني")
+        mission, move = self.deliver(FINE)
+        self.assertEqual((mission.state, move.state), ("active", "approved"))
+
+
+class RunTests(FormSite, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.step(says("write", name="test_a.py", text="print(1)"))
+
+    def run_it(self, name="test_a.py", **result):
+        ran = {"code": 0, "late": False, "out": "all good"} | result
+        with patch("desk.runner.run", return_value=ran) as run:
+            return run, *self.step(says("run", file=name))[1:]
+
+    def test_he_and_the_reviewer_read_what_it_printed(self):
+        run, mission, move = self.run_it(out="1 <b>failed</b>", code=1)
+        self.assertEqual(run.call_args.args[0], "test_a.py")
+        self.assertEqual((move.state, move.detail["code"]), ("done", 1))
+        self.assertIn('exit 1, printed "1 <b>failed', missions.history(mission))
+        steps = self.client.get(reverse("live")).json()["steps"]
+        self.assertIn("1 &lt;b&gt;failed", steps)
+        made = File.objects.get()
+        self.form["files"] = [made.digest]
+        self.send.side_effect = [says("click", n=3), FINE]
+        _, mission, move = self.step()
+        self.assertIn("test_a.py: exit 1", self.content()[1])
+        missions.answer(mission.pk, move.pk, self.owner, "لا")
+        # A newer version was not run.
+        self.send.side_effect = None
+        self.step(says("write", name="test_a.py", text="print(2)"))
+        self.assertEqual(review._runs(mission), "")
+
+    def test_only_his_own_programs(self):
+        mission = Mission.objects.get()
+        files.save(mission, "client.py", b"print(1)", made=False)
+        self.step(says("write", name="a.md", text="x"))
+        for name in ("client.py", "a.md", "none.py"):
+            run, _, move = self.run_it(name)
+            self.assertEqual((move.error, run.called), ("not_run", False), name)
+
+    def test_without_the_container_the_mission_goes_on(self):
+        _, mission, move = self.step(says("run", file="test_a.py"))
+        self.assertEqual((mission.state, move.error), ("active", "no_runner"))
+        self.assertIn("do not say that you tested", missions.history(mission))
+
+
+class LimitTests(FormSite, TestCase):
+    def fits(self, *fields):
+        return bool(permits.match(self.form | {"fields": fields}, self.place))
+
+    def test_a_number_outside_what_was_seen_waits(self):
+        fields = [["Bid", "$1,220.00"], ["Time", "3 days"], ["Due", "2027-01-09"]]
+        permit = permits.give(self.form | {"fields": fields}, self.place, self.owner)
+        self.assertEqual(permit.limits["Time"], ["3", "3", "days"])
+        self.assertTrue(self.fits(*fields, ["Letter", "Hello 5 " * 20]))
+        for name, value in (
+            ("Bid", "$1,219"),
+            ("Bid", "1,220 €"),
+            ("Bid", "$1.22k"),
+            ("Bid", "-$1,220"),
+            ("Bid", "free"),
+            ("Bid", ""),
+            ("Time", "3 weeks"),
+            ("Time", "1-3 days"),
+            ("Due", "2027-01-08"),
+            ("Extra", "1"),
+        ):
+            self.assertFalse(self.fits([name, value]), value)
+
+    def test_the_owner_widens_them(self):
+        permit = permits.give(self.form, self.place, self.owner)
+        permits.give(self.form | {"fields": [["Bid", "120"]]}, self.place, self.owner)
+        self.assertTrue(self.fits(["Bid", "100"]))
+        url, data = reverse("permits"), {"permit": permit.pk, "per_day": "5"}
+        self.client.post(url, data | {"field": "Bid", "least": "300", "most": "900"})
+        self.assertFalse(self.fits(["Bid", "120"]))
+        self.assertTrue(self.fits(["Bid", "٤٥٠"]))
+        for least, most in (("9", "1"), ("x", "5"), ("", "")):
+            values = {"field": "Bid", "least": least, "most": most}
+            self.client.post(url, data | values)
+        permit.refresh_from_db()
+        self.assertEqual(permit.limits["Bid"], ["300", "900", ""])
+        self.assertContains(self.client.get(url), 'value="900"')
+
+    def test_the_owner_reads_what_it_would_allow(self):
+        permits.give(self.form, self.place, self.owner)
+        self.form["fields"] = [["Bid", "120"]]
+        self.start()
+        self.step(says("click", n=3))
+        head = self.client.get(reverse("live")).json()["head"]
+        self.assertIn("90 - 120", head)
+
+    def test_saved_limits_can_be_saved_again(self):
+        fields = [["Bid ", "1.250"], ["All", "1,000,000,000"], ["Id", "9" * 20]]
+        permit = permits.give(self.form | {"fields": fields}, self.place, self.owner)
+        before = permit.limits
+        rows = [(name, *limit[:2]) for name, limit in before.items() if name != "Id"]
+        permits.limit(permit.pk, 9, rows)
+        permit.refresh_from_db()
+        self.assertEqual((permit.limits, permit.per_day), (before, 9))
+        data = {"permit": permit.pk, "per_day": "9", "field": "Bid "}
+        self.client.post(reverse("permits"), data | {"least": "1", "most": "2"})
+        permit.refresh_from_db()
+        self.assertEqual(permit.limits["Bid "], ["1", "2", ""])
+
+    def test_an_older_permit_without_limits_asks_about_numbers(self):
+        permits.give(self.form, self.place, self.owner)
+        Permit.objects.update(limits={})
+        self.assertFalse(self.fits(["Bid", "90"]))
+        self.assertTrue(self.fits(["Message", "hi"]))
+
+    def test_a_tighter_limit_stops_what_was_not_sent_yet(self):
+        permit = permits.give(self.form, self.place, self.owner)
+        self.start()
+        _, _, move = self.step(says("click", n=3))
+        self.assertEqual(move.state, "approved")
+        permits.limit(permit.pk, 5, [("Bid", "300", "900")])
+        self.assertFalse(missions.advance())
+        move.refresh_from_db()
+        self.assertEqual((move.state, self.sent()), ("waiting", []))
 
 
 class PermitTests(FormSite, TestCase):

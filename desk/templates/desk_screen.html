@@ -12,6 +12,7 @@
   <header><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg><b>{% if waiting.detail.form.fields %}ده اللي هيتبعت بالظبط على {{ mission.site.name }}{% else %}الضغطة دي مفيهاش كلام هيتبعت{% endif %}</b><span>زرار «<bdi>{{ waiting.detail.form.button }}</bdi>»</span></header>
   <h2 dir="auto">{{ mission.title }}</h2>
   {% if waiting.detail.form.fields %}<dl>{% for name, value in waiting.detail.form.fields %}<div class="{% if value|length > 70 %}long{% endif %}"><dt dir="auto">{{ name }}</dt><dd dir="auto">{{ value|default:"(فاضي)"|linebreaksbr }}</dd></div>{% endfor %}</dl>{% endif %}
+  {% if waiting.detail.review %}<section class="review"><h3>{% if waiting.detail.review.ok %}المراجع ماطلّعش مشاكل{% elif waiting.detail.review.problems %}المراجع لقى حاجات لازم تبص عليها{% else %}التسليم ده ماتراجعش، فبص عليه كويس{% endif %}</h3>{% if waiting.detail.review.problems %}<ul>{% for item in waiting.detail.review.problems %}<li dir="auto">{{ item }}</li>{% endfor %}</ul>{% endif %}</section>{% endif %}
   {% include "desk_files.html" with move=waiting %}
   {% if mission.image_number %}<details id="page-picture"><summary>شوف الصفحة نفسها</summary><img src="{% url 'mission-image' mission.pk mission.image_number %}" alt="صورة الصفحة: {{ mission.title }}"></details>{% endif %}
 </article>

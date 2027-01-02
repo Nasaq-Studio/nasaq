@@ -5,6 +5,7 @@ x-production: &production
     NASAQ_ENV: production
     NASAQ_HOST: ${NASAQ_HOST:?Set NASAQ_HOST to the name of the app}
     NASAQ_BROWSER: http://browser:8900
+    NASAQ_RUNNER: http://runner:8950
     NASAQ_ISSUER: https://${NASAQ_AUTH_HOST:?Set NASAQ_AUTH_HOST to the name of the sign-in}/realms/nasaq
 
 services:

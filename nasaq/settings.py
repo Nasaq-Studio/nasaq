@@ -17,6 +17,7 @@ if ENVIRONMENT not in ("development", "production"):
 # The development compose file sets this. Production has no route to subscriptions.
 BRIDGE_URL = os.getenv("NASAQ_BRIDGE", "") if ENVIRONMENT == "development" else ""
 BROWSER_URL = os.getenv("NASAQ_BROWSER", "")
+RUNNER_URL = os.getenv("NASAQ_RUNNER", "")
 
 SECRET_KEY = "build-only" if BUILDING else secret("django_key")
 DEBUG = False

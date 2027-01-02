@@ -2,11 +2,11 @@
 {% block title %}الصلاحيات{% endblock %}
 {% block content %}
 <h1>الصلاحيات</h1>
-<p>الحاجات اللي بيبعتها باسمك من غير ما يسألك. أي حاجة تانية بتستنى موافقتك.</p>
+<p>الحاجات اللي بيبعتها باسمك من غير ما يسألك. أي حاجة تانية بتستنى موافقتك، ومعاها أي سعر أو مدة بره الحدود اللي هنا. الأرقام اللي جوه نص الرسالة نفسها مابتتفحصش.</p>
 <section class="panel"><h2>مسموح له · {{ rows|length }}</h2>
-  {% for row in rows %}<div class="row line"><span><strong>زرار «<bdi>{{ row.button }}</bdi>»</strong><small>{% if several %}{{ row.site.name }} · {% endif %}في <bdi dir="ltr">{{ row.path }}</bdi> · النهارده {{ row.today }} من {{ row.per_day }}</small></span>
+  {% for row in rows %}<div class="row line"><span><strong>زرار «<bdi>{{ row.button }}</bdi>»</strong><small>{% if several %}{{ row.site.name }} · {% endif %}في <bdi dir="ltr">{{ row.path }}</bdi> · النهارده {{ row.today }} من {{ row.per_day }}{% for name, value in row.fixed %} · <bdi>{{ name }}</bdi> لازم يفضل «<bdi>{{ value }}</bdi>»{% endfor %}</small></span>
     <form method="post" class="actions">{% csrf_token %}<input type="hidden" name="permit" value="{{ row.pk }}">
-      <input class="small" type="number" name="per_day" min="1" max="100" value="{{ row.per_day }}" aria-label="الحد اليومي لزرار {{ row.button }}"><button class="secondary">احفظ الحد</button><button class="link danger" name="remove" value="1" formnovalidate aria-label="امنع زرار {{ row.button }}">اسألني كل مرة</button></form></div>
+      <span class="range">كل يوم <input class="small" type="number" name="per_day" min="1" max="100" value="{{ row.per_day }}" aria-label="الحد اليومي لزرار {{ row.button }}"></span>{% for name, least, most, unit in row.ranges %}<span class="range"><input type="hidden" name="field" value="{{ name }}"><bdi>{{ name }}{% if unit %} ({{ unit }}){% endif %}</bdi> من <input class="small" name="least" inputmode="decimal" value="{{ least }}" aria-label="أقل {{ name }}">لـ <input class="small" name="most" inputmode="decimal" value="{{ most }}" aria-label="أكبر {{ name }}"></span>{% endfor %}<button class="secondary">احفظ الحدود</button><button class="link danger" name="remove" value="1" formnovalidate aria-label="امنع زرار {{ row.button }}">اسألني كل مرة</button></form></div>
   {% empty %}<p>لسه مفيش. لما يستنى موافقتك على حاجة، علّم على «متسألنيش تاني على الزرار ده».</p>{% endfor %}
 </section>
 {% if sent %}<section class="panel"><h2>آخر اللي بعته بإذنك</h2>

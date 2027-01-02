@@ -34,6 +34,18 @@ jobs:
           docker run --rm --init --network none --tmpfs /tmp
           -v "$PWD/ops/browser/test_server.py:/app/test_server.py:ro"
           nasaq-browser:test python test_server.py
+  runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t nasaq-runner:test ops/runner
+      - name: Run programs
+        run: >
+          docker run --rm --init --network none --read-only --tmpfs /tmp
+          -v "$PWD/ops/runner/test_server.py:/app/test_server.py:ro"
+          nasaq-runner:test python test_server.py
   code:
     runs-on: ubuntu-latest
     timeout-minutes: 10

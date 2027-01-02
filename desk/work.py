@@ -104,6 +104,8 @@ def situation():
     mission = started.filter(state__in=Mission.OPEN).first() or started.first()
     moves = _steps(mission) if mission else []
     waiting = next((move for move in moves if move.state == "waiting"), None)
+    if waiting and waiting.detail.get("form"):
+        waiting.numbers = permits.preview(waiting.detail["form"], mission.site)
     state = mission.state if mission else "idle"
     if state == "waiting":
         state = "ask" if waiting and waiting.kind in ASKS else "approve"
@@ -449,8 +451,15 @@ def allowed(request):
             permits.remove(pk, request.user)
             messages.success(request, "تمام، هيسألك كل مرة.")
         elif most and most <= 100:
-            permits.limit(pk, most)
-            messages.success(request, "اتغيّر الحد اليومي.")
+            post = request.POST.getlist
+            ranges = zip(post("field"), post("least"), post("most"), strict=False)
+            try:
+                permits.limit(
+                    pk, most, [(n, a.strip(), b.strip()) for n, a, b in ranges]
+                )
+                messages.success(request, "اتحفظت الحدود.")
+            except Conflict as exc:
+                messages.error(request, str(exc))
         else:
             messages.error(request, "اكتب رقم من 1 لـ 100.")
         return redirect("permits")

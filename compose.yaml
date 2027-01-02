@@ -8,6 +8,7 @@ x-app: &app
     NASAQ_ENV: development
     NASAQ_BRIDGE: http://host.docker.internal:18081
     NASAQ_BROWSER: http://browser:8900
+    NASAQ_RUNNER: http://runner:8950
     NASAQ_ISSUER: http://auth.localhost:18082/realms/nasaq
   secrets: [app_password, django_key]
   read_only: true
@@ -195,7 +196,7 @@ services:
     <<: *app
     command: ["python", "manage.py", "work"]
     # Drafts may use an outside provider, so the worker needs internet access.
-    networks: [private, front, browsing]
+    networks: [private, front, browsing, running]
     secrets: [app_password, django_key, provider_key, bridge_token, browser_token]
   # The digital human's own browser. It opens the sites that the owner added and
   # nothing else, and holds no data: its profile disappears after each mission.
@@ -218,6 +219,23 @@ services:
     logging:
       driver: local
       options: {max-size: "5m", max-file: "2"}
+  # Runs the programs that he writes, one at a time. No internet, no secrets, and a
+  # fresh container after each one.
+  runner:
+    image: nasaq-runner:local
+    build: ./ops/runner
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 100
+    networks: [running]
+    logging:
+      driver: local
+      options: {max-size: "1m", max-file: "2"}
   test-db:
     image: postgres:17-alpine
     profiles: [test]
@@ -252,6 +270,7 @@ networks:
   identity: {internal: true}
   front: {}
   browsing: {}
+  running: {internal: true}
   tests: {internal: true}
 secrets:
   db_root: {file: ./.local/db_root}
